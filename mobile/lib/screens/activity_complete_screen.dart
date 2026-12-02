@@ -1,3 +1,4 @@
+import '../widgets/favorite_route_button.dart';
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
@@ -75,6 +76,7 @@ class _ActivityCompleteScreenState extends State<ActivityCompleteScreen> {
     final route = widget.route;
     if (_isFreeRecording || route == null) return null;
     return {
+      ...route.toJson(),
       'id': route.id,
       'name': route.name,
       'activityType': route.activityType,
@@ -276,6 +278,10 @@ class _ActivityCompleteScreenState extends State<ActivityCompleteScreen> {
     final paceOrSpeed = _paceOrSpeedWithUnit.firstMatch(widget.paceOrSpeed);
 
     return [
+      if (route != null)
+        Align(
+            alignment: Alignment.centerRight,
+            child: FavoriteRouteButton(route: route)),
       Semantics(
         header: true,
         child: Text('Review activity', style: theme.textTheme.headlineSmall),

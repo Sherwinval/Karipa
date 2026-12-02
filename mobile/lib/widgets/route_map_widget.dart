@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' as geo;
 import '../theme/app_theme.dart';
 import '../theme/design_tokens.dart';
+import '../theme/map_polyline_style.dart';
 
 class RouteMapWidget extends StatefulWidget {
   final List<geo.LatLng> routePoints;
@@ -31,31 +32,21 @@ class _RouteMapWidgetState extends State<RouteMapWidget> {
   geo.LatLng get _initialCenter {
     if (widget.routePoints.isNotEmpty) return widget.routePoints.first;
     if (widget.currentLocation != null) return widget.currentLocation!;
+    if (widget.trackedPoints?.isNotEmpty ?? false) {
+      return widget.trackedPoints!.first;
+    }
     return const geo.LatLng(14.5995, 120.9842);
   }
 
   void _fitRoute() {
-    if (!_mapReady || widget.routePoints.length < 2) return;
-
-    double minLat = widget.routePoints.first.latitude;
-    double maxLat = widget.routePoints.first.latitude;
-    double minLon = widget.routePoints.first.longitude;
-    double maxLon = widget.routePoints.first.longitude;
-
-    for (final point in widget.routePoints) {
-      if (point.latitude < minLat) minLat = point.latitude;
-      if (point.latitude > maxLat) maxLat = point.latitude;
-      if (point.longitude < minLon) minLon = point.longitude;
-      if (point.longitude > maxLon) maxLon = point.longitude;
-    }
+    if (!_mapReady) return;
+    final points = [...widget.routePoints, ...?widget.trackedPoints];
+    if (points.length < 2) return;
 
     _mapController.fitCamera(
       CameraFit.bounds(
-        bounds: LatLngBounds(
-          geo.LatLng(minLat, minLon),
-          geo.LatLng(maxLat, maxLon),
-        ),
-        padding: EdgeInsets.all(widget.interactive ? 48 : 16),
+        bounds: LatLngBounds.fromPoints(points),
+        padding: MapPolylineStyle.boundsPadding,
       ),
     );
   }
@@ -66,54 +57,70 @@ class _RouteMapWidgetState extends State<RouteMapWidget> {
     if (widget.currentLocation != null &&
         oldWidget.currentLocation != widget.currentLocation) {
       _mapController.move(widget.currentLocation!, _mapController.camera.zoom);
-    } else if (oldWidget.routePoints != widget.routePoints) {
+    } else if (oldWidget.routePoints != widget.routePoints ||
+        (!widget.interactive &&
+            oldWidget.trackedPoints != widget.trackedPoints)) {
       _fitRoute();
     }
   }
 
   List<Marker> _buildMarkers() {
     final markers = <Marker>[];
-    if (widget.routePoints.isNotEmpty) {
+    final landmarkPoints = widget.routePoints.isNotEmpty
+        ? widget.routePoints
+        : widget.trackedPoints ?? const <geo.LatLng>[];
+    if (landmarkPoints.isNotEmpty) {
       markers.add(Marker(
-        point: widget.routePoints.first,
-        width: 28,
-        height: 28,
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.green.shade600,
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.3),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-            ],
+        point: landmarkPoints.first,
+        width: 24,
+        height: 24,
+        // Opposite anchors keep both landmarks visible on closed loops.
+        alignment: Alignment.centerLeft,
+        rotate: true,
+        child: Semantics(
+          label: 'Start',
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.green.shade600,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 2),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.3),
+                  blurRadius: 4,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: const Icon(Icons.trip_origin, color: Colors.white, size: 12),
           ),
-          child: const Icon(Icons.trip_origin, color: Colors.white, size: 14),
         ),
       ));
     }
-    if (widget.routePoints.length > 1) {
+    if (landmarkPoints.length > 1) {
       markers.add(Marker(
-        point: widget.routePoints.last,
-        width: 28,
-        height: 28,
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.red.shade600,
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.3),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-            ],
+        point: landmarkPoints.last,
+        width: 24,
+        height: 24,
+        alignment: Alignment.centerRight,
+        rotate: true,
+        child: Semantics(
+          label: 'Finish',
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.red.shade600,
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 2),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.3),
+                  blurRadius: 4,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: const Icon(Icons.flag, color: Colors.white, size: 12),
           ),
-          child: const Icon(Icons.flag, color: Colors.white, size: 14),
         ),
       ));
     }
@@ -148,21 +155,17 @@ class _RouteMapWidgetState extends State<RouteMapWidget> {
 
     final polylines = <Polyline>[];
     if (widget.routePoints.length > 1) {
-      polylines.add(Polyline(
+      polylines.add(MapPolylineStyle.line(
         points: widget.routePoints,
-        color: colors.routeHighlight,
-        strokeWidth: 6,
-        borderColor: colors.routeCasing,
-        borderStrokeWidth: 3,
+        color: colors.routeHighlight.withValues(
+          alpha: MapPolylineStyle.routeOpacity,
+        ),
       ));
     }
     if (widget.trackedPoints != null && widget.trackedPoints!.length > 1) {
-      polylines.add(Polyline(
+      polylines.add(MapPolylineStyle.line(
         points: widget.trackedPoints!,
         color: colors.recordedTrack,
-        strokeWidth: 6,
-        borderColor: colors.recordedTrackCasing,
-        borderStrokeWidth: 2,
       ));
     }
 

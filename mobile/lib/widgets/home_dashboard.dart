@@ -98,6 +98,13 @@ class HomeDashboard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _HomeStart(userName: userName, onStart: onStartActivity),
+                      const SizedBox(height: AppSpacing.sm),
+                      OutlinedButton.icon(
+                        onPressed: () =>
+                            Navigator.pushNamed(context, '/favorites'),
+                        icon: const Icon(Icons.favorite_border),
+                        label: const Text('Favorites'),
+                      ),
                       const SizedBox(height: AppSpacing.xl),
                       Wrap(
                         alignment: WrapAlignment.spaceBetween,

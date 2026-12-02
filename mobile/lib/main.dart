@@ -8,6 +8,8 @@ import 'package:latlong2/latlong.dart';
 import 'models/route_model.dart';
 import 'models/activity_model.dart';
 import 'services/auth_service.dart';
+import 'services/favorite_routes_provider.dart';
+import 'screens/favorites_screen.dart';
 import 'config/api_config.dart';
 
 import 'screens/splash_screen.dart';
@@ -36,6 +38,9 @@ void main() {
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AuthService()),
+        ChangeNotifierProvider(
+            create: (context) =>
+                FavoriteRoutesProvider(context.read<AuthService>())),
         ChangeNotifierProvider(create: (_) => ThemeService()),
         ChangeNotifierProvider(create: (_) => UnitPreferences()),
       ],
@@ -88,6 +93,9 @@ class KaripaApp extends StatelessWidget {
           case '/activity_selection':
             return MaterialPageRoute(
                 builder: (_) => const ActivitySelectionScreen());
+
+          case '/favorites':
+            return MaterialPageRoute(builder: (_) => const FavoritesScreen());
 
           case '/route_planning':
             return MaterialPageRoute(

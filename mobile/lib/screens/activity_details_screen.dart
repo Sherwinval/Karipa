@@ -1,3 +1,5 @@
+import '../models/route_model.dart';
+import '../widgets/favorite_route_button.dart';
 import 'package:flutter/material.dart';
 import '../theme/design_tokens.dart';
 import 'package:intl/intl.dart';
@@ -92,6 +94,12 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
         backgroundColor: Theme.of(context).colorScheme.surface,
         elevation: 0,
         actions: [
+          if (a.recordingMode == 'plan_route' && routePoints.length >= 2)
+            FavoriteRouteButton(
+                route: PathRoute.fromJson({
+              ...a.routeData!,
+              'activityType': a.activityType,
+            })),
           IconButton(
             icon: _isDeleting
                 ? const SizedBox(

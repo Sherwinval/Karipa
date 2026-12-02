@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { withinDeadline } from '../services/deadline.js';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -154,97 +155,156 @@ for (const endpoint of ['/evaluate', '/recommend']) {
         });
     });
 }
-// Save a selected route to user's saved routes
+// Saved routes use kilometres, seconds, and GeoJSON [longitude, latitude].
+const geometrySchema = z.object({
+    type: z.literal('LineString'),
+    coordinates: z.array(z.tuple([
+        z.number().finite().min(-180).max(180),
+        z.number().finite().min(-90).max(90),
+    ])).min(2).max(100000),
+});
+const saveSchema = z.object({
+    id: z.union([z.string(), z.number()]).optional(),
+    name: z.string().trim().min(1).max(120).optional(),
+    activityType: z.enum(['walking', 'jogging', 'running', 'cycling']),
+    distanceKm: z.number().finite().positive().max(99999999).optional(),
+    distance: z.number().finite().positive().max(99999999).optional(),
+    durationSeconds: z.number().int().nonnegative().max(2147483647).optional(),
+    duration: z.number().int().nonnegative().max(2147483647).optional(),
+    score: z.number().finite().min(0).max(100).nullable().optional(),
+    targetDistanceKm: z.number().finite().positive().optional(),
+    targetDistance: z.number().finite().positive().optional(),
+    geometry: geometrySchema.optional(),
+    routeData: z.union([z.object({ geometry: geometrySchema }).passthrough(),
+        geometrySchema.transform(geometry => ({ geometry }))]).optional(),
+    routeJson: z.object({ geometry: geometrySchema }).passthrough().optional(),
+    features: z.record(z.unknown()).optional(),
+    preferences: z.record(z.unknown()).optional(),
+    isLoop: z.boolean().optional(),
+}).passthrough().refine(v => v.distanceKm !== undefined || v.distance !== undefined, { message: 'Distance in kilometres is required', path: ['distanceKm'] })
+    .refine(v => v.geometry || v.routeData || v.routeJson, { message: 'LineString geometry is required', path: ['geometry'] });
+function serializeRoute(route) {
+    const decrypted = decryptLocationData(route.routeData);
+    const data = decrypted && typeof decrypted === 'object' && !Array.isArray(decrypted)
+        ? decrypted : {};
+    return {
+        ...data,
+        geometry: data.geometry ?? (data.type === 'LineString' ? data : undefined),
+        id: route.id.toString(), userId: route.userId?.toString(),
+        name: route.name ?? data.name ?? `${Number(route.distance).toFixed(2)} km ${route.activityType} Route`,
+        activityType: route.activityType, distanceKm: Number(route.distance),
+        durationSeconds: route.duration, score: route.score === null ? null : Number(route.score),
+        routeData: decrypted, createdAt: route.createdAt.toISOString(),
+    };
+}
 routeRouter.post('/', requireAuth, async (req, res) => {
+    const parsed = saveSchema.safeParse(req.body);
+    if (!parsed.success) {
+        res.status(400).json({ success: false, message: 'Invalid saved route', errors: parsed.error.flatten() });
+        return;
+    }
     try {
-        const { activityType, distanceKm, durationSeconds, score } = req.body;
-        const route = await prisma.route.create({
-            data: {
-                userId: req.userId,
-                activityType: activityType || 'running',
-                distance: Number(distanceKm || 0),
-                duration: durationSeconds ? Math.round(Number(durationSeconds)) : null,
-                score: score ? Number(score) : null,
-                routeData: encryptLocationData({}),
-            },
+        const input = parsed.data;
+        if (input.id !== undefined && /^\d+$/.test(String(input.id))) {
+            const saved = await prisma.route.findFirst({ where: { id: BigInt(input.id), userId: req.userId } });
+            if (saved) {
+                res.status(200).json({ success: true, route: serializeRoute(saved) });
+                return;
+            }
+        }
+        const payload = { ...input.routeJson, ...input.routeData, ...input };
+        const geometry = input.geometry ?? input.routeData?.geometry ?? input.routeJson.geometry;
+        const geometryHash = createHash('sha256').update(JSON.stringify(geometry.coordinates)).digest('hex');
+        const distance = input.distanceKm ?? input.distance;
+        const activityTitle = input.activityType[0].toUpperCase() + input.activityType.slice(1);
+        const name = input.name ?? `${distance.toFixed(2)} km ${activityTitle} ${input.isLoop || input.features?.isLoop ? 'Loop' : 'Route'}`;
+        const routeData = { ...payload, geometry, name, distanceKm: distance,
+            durationSeconds: input.durationSeconds ?? input.duration,
+            targetDistanceKm: input.targetDistanceKm ?? input.targetDistance };
+        // Match pre-migration rows too, whose hash has not been populated yet.
+        const legacy = await prisma.route.findMany({ where: { userId: req.userId, geometryHash: null } });
+        const existing = legacy.find(row => {
+            const data = decryptLocationData(row.routeData);
+            const savedGeometry = data && 'type' in data && data.type === 'LineString' ? data : data?.geometry;
+            return JSON.stringify(savedGeometry?.coordinates) === JSON.stringify(geometry.coordinates);
         });
-        res.status(201).json({
-            success: true,
-            route: {
-                id: route.id.toString(),
-                userId: route.userId?.toString(),
-                activityType: route.activityType,
-                distanceKm: Number(route.distance),
-                durationSeconds: route.duration,
-                score: route.score ? Number(route.score) : null,
-                routeData: decryptLocationData(route.routeData),
-                createdAt: route.createdAt.toISOString(),
-            },
-        });
+        if (existing) {
+            res.status(200).json({ success: true, route: serializeRoute(existing) });
+            return;
+        }
+        const where = { userId_geometryHash: { userId: req.userId, geometryHash } };
+        const previous = await prisma.route.findUnique({ where });
+        if (previous) {
+            res.status(200).json({ success: true, route: serializeRoute(previous) });
+            return;
+        }
+        try {
+            const route = await prisma.route.create({ data: {
+                    userId: req.userId, geometryHash, name, activityType: input.activityType,
+                    distance, duration: input.durationSeconds ?? input.duration ?? null,
+                    score: input.score ?? null, routeData: encryptLocationData(routeData),
+                } });
+            res.status(201).json({ success: true, route: serializeRoute(route) });
+        }
+        catch (error) {
+            // Another request may have saved the same geometry after our lookup.
+            if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002') {
+                const existing = await prisma.route.findUnique({ where });
+                if (existing) {
+                    res.status(200).json({ success: true, route: serializeRoute(existing) });
+                    return;
+                }
+            }
+            throw error;
+        }
     }
     catch (error) {
         console.error('Route save error:', error);
         res.status(500).json({ success: false, message: 'Failed to save route' });
     }
 });
-// Get user's saved routes
 routeRouter.get('/', requireAuth, async (req, res) => {
     try {
-        const routes = await prisma.route.findMany({
-            where: { userId: req.userId },
-            orderBy: { createdAt: 'desc' },
-        });
-        res.json({
-            success: true,
-            routes: routes.map((r) => ({
-                id: r.id.toString(),
-                userId: r.userId?.toString(),
-                activityType: r.activityType,
-                distanceKm: Number(r.distance),
-                durationSeconds: r.duration,
-                score: r.score ? Number(r.score) : null,
-                routeData: decryptLocationData(r.routeData),
-                createdAt: r.createdAt.toISOString(),
-            })),
-        });
+        const routes = await prisma.route.findMany({ where: { userId: req.userId }, orderBy: { createdAt: 'desc' } });
+        res.json({ success: true, routes: routes.map(serializeRoute) });
     }
-    catch (error) {
-        console.error('Saved routes load error:', error);
+    catch {
         res.status(500).json({ success: false, message: 'Failed to load routes' });
     }
 });
-// Get specific route by id
-routeRouter.get('/:id', requireAuth, async (req, res) => {
-    const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-    if (!/^\d+$/.test(String(rawId))) {
+routeRouter.all('/:id', requireAuth, async (req, res) => {
+    const id = String(req.params.id);
+    if (!/^\d+$/.test(id)) {
         res.status(400).json({ success: false, message: 'Invalid route id' });
         return;
     }
     try {
-        const routeId = BigInt(String(rawId));
-        const route = await prisma.route.findFirst({
-            where: { id: routeId, userId: req.userId },
-        });
+        const where = { id: BigInt(id), userId: req.userId };
+        const route = await prisma.route.findFirst({ where });
         if (!route) {
             res.status(404).json({ success: false, message: 'Route not found' });
             return;
         }
-        res.json({
-            success: true,
-            route: {
-                id: route.id.toString(),
-                userId: route.userId?.toString(),
-                activityType: route.activityType,
-                distanceKm: Number(route.distance),
-                durationSeconds: route.duration,
-                score: route.score ? Number(route.score) : null,
-                routeData: decryptLocationData(route.routeData),
-                createdAt: route.createdAt.toISOString(),
-            },
-        });
+        if (req.method === 'DELETE') {
+            await prisma.route.deleteMany({ where });
+            res.json({ success: true });
+        }
+        else if (req.method === 'PATCH') {
+            const parsed = z.object({ name: z.string().trim().min(1).max(120) }).safeParse(req.body);
+            if (!parsed.success) {
+                res.status(400).json({ success: false, message: 'A name of 1-120 characters is required' });
+                return;
+            }
+            const updated = await prisma.route.update({ where: { id: route.id }, data: parsed.data });
+            res.json({ success: true, route: serializeRoute(updated) });
+        }
+        else if (req.method === 'GET') {
+            res.json({ success: true, route: serializeRoute(route) });
+        }
+        else
+            res.sendStatus(405);
     }
-    catch (error) {
-        console.error('Saved route load error:', error);
-        res.status(500).json({ success: false, message: 'Failed to load route' });
+    catch {
+        res.status(500).json({ success: false, message: 'Saved route operation failed' });
     }
 });

@@ -1,13 +1,23 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../models/route_model.dart';
 import '../models/activity_model.dart';
 
+class AuthenticationRequiredException implements Exception {
+  const AuthenticationRequiredException();
+
+  @override
+  String toString() => 'Please sign in again to view the leaderboard.';
+}
+
 class ApiService {
+  /// Successful server-side saves/deletes invalidate weekly leaderboard data.
+  static final activityRevision = ValueNotifier<int>(0);
   static const _localActivitiesKey = 'guestActivities';
   static String? _profileEtag;
 
@@ -347,17 +357,26 @@ class ApiService {
     throw Exception('The server returned an invalid activity history response');
   }
 
-  static Future<Map<String, dynamic>> getWeeklyLeaderboard() async {
+  static Future<Map<String, dynamic>> getWeeklyLeaderboard(
+      {String? activityType}) async {
     final token = await _getToken();
     if (token == null || token.isEmpty) {
-      throw Exception('Sign in to view the weekly leaderboard.');
+      throw const AuthenticationRequiredException();
     }
 
     final response = await ApiConfig.send(
       '/activities/leaderboard/weekly',
-      (uri) async => http.get(uri, headers: await _headers()),
+      (uri) async => http.get(
+        activityType == null
+            ? uri
+            : uri.replace(queryParameters: {'activityType': activityType}),
+        headers: await _headers(),
+      ),
       timeout: const Duration(seconds: 20),
     );
+    if (response.statusCode == 401) {
+      throw const AuthenticationRequiredException();
+    }
     if (response.statusCode != 200) {
       throw Exception(_responseMessage(response, 'Failed to load leaderboard'));
     }
@@ -410,7 +429,11 @@ class ApiService {
       '/activities/$id',
       (uri) => http.delete(uri, headers: headers),
     );
-    return response.statusCode == 200;
+    if (response.statusCode == 200) {
+      activityRevision.value++;
+      return true;
+    }
+    return false;
   }
 
   /// Record completed activity
@@ -512,6 +535,7 @@ class ApiService {
       try {
         final data = jsonDecode(response.body);
         if (data is Map && data['success'] == true && data['activity'] is Map) {
+          activityRevision.value++;
           return {
             'success': true,
             'activity': data['activity'],

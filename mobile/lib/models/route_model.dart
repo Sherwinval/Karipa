@@ -100,6 +100,23 @@ class PathRoute {
     );
   }
 
+  Map<String, dynamic> toJson() => {
+        ...rawJson,
+        'id': id,
+        'name': name,
+        'activityType': activityType,
+        'distanceKm': distanceKm,
+        'durationSeconds': durationSeconds,
+        'score': score,
+        if (targetDistanceKm > 0) 'targetDistanceKm': targetDistanceKm,
+        'features': features,
+        'geometry': {
+          'type': 'LineString',
+          'coordinates':
+              coordinates.map((p) => [p.longitude, p.latitude]).toList(),
+        },
+      };
+
   String get formattedDuration {
     final mins = durationSeconds ~/ 60;
     if (mins < 60) return '$mins min';

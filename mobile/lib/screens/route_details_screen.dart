@@ -1,3 +1,4 @@
+import '../widgets/favorite_route_button.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../theme/design_tokens.dart';
@@ -34,6 +35,7 @@ class RouteDetailsScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
       appBar: AppBar(
+        actions: [FavoriteRouteButton(route: route)],
         title: Text(route.name,
             style: const TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: Theme.of(context).colorScheme.surface,

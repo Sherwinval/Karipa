@@ -85,6 +85,8 @@ model Activity {
 }
 
 model Route {
+  name         String?
+  geometryHash String? @map("geometry_hash")
   id           BigInt   @id @default(autoincrement())
   userId       BigInt?  @map("user_id")
   activityType String   @map("activity_type")
@@ -96,6 +98,7 @@ model Route {
   user         User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@unique([userId, geometryHash])
   @@map("routes")
 }
 

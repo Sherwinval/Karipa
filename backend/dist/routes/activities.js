@@ -4,7 +4,7 @@ import { prisma } from '../lib/prisma.js';
 import { decryptLocationData, encryptLocationData } from '../lib/locationEncryption.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validateAndCalculateActivityCalories, CalorieEstimateValidationError, } from '../services/calorieEstimationService.js';
-import { getWeeklyLeaderboardPeriod } from '../lib/weeklyLeaderboardPeriod.js';
+import { getWeeklyLeaderboard } from '../services/weeklyLeaderboardService.js';
 export const activitySchema = z.object({
     activityType: z.enum(['walking', 'jogging', 'running', 'cycling']),
     recordingMode: z.enum(['plan_route', 'free_recording']).default('plan_route'),
@@ -95,54 +95,15 @@ activityRouter.get('/', async (req, res) => {
     res.json({ success: true, activities: activities.map(serializeActivity) });
 });
 activityRouter.get('/leaderboard/weekly', async (req, res) => {
-    const { periodStart, periodEnd } = getWeeklyLeaderboardPeriod();
+    res.setHeader('Cache-Control', 'no-store');
+    const filter = z.enum(['walking', 'jogging', 'running', 'cycling']).optional()
+        .safeParse(req.query.activityType);
+    if (!filter.success) {
+        res.status(400).json({ success: false, message: 'Invalid leaderboard activity type' });
+        return;
+    }
     try {
-        const entries = await prisma.$queryRaw `
-      WITH weekly_distances AS (
-        SELECT
-          u.id AS user_id,
-          u.name,
-          COALESCE(SUM(a.distance), 0)::double precision AS distance_meters
-        FROM public.tbl_users AS u
-        LEFT JOIN public.activities AS a
-          ON a.user_id = u.id
-          AND a.completed_at >= ${periodStart}
-          AND a.completed_at <= ${periodEnd}
-          AND a.distance > 0
-        WHERE u.is_verified = true
-        GROUP BY u.id, u.name
-        HAVING COALESCE(SUM(a.distance), 0) > 0
-      ),
-      ranked AS (
-        SELECT
-          user_id,
-          name,
-          distance_meters,
-          ROW_NUMBER() OVER (
-            ORDER BY distance_meters DESC, LOWER(name) ASC, user_id ASC
-          ) AS rank
-        FROM weekly_distances
-      )
-      SELECT
-        user_id AS "userId",
-        name,
-        distance_meters AS "distanceMeters",
-        rank
-      FROM ranked
-      WHERE rank <= 50 OR user_id = ${req.userId}
-      ORDER BY rank ASC
-    `;
-        res.json({
-            success: true,
-            periodStart: periodStart.toISOString(),
-            periodEnd: periodEnd.toISOString(),
-            entries: entries.map((entry) => ({
-                rank: Number(entry.rank),
-                name: entry.name,
-                distanceMeters: Number(entry.distanceMeters),
-                isCurrentUser: entry.userId === req.userId,
-            })),
-        });
+        res.json(await getWeeklyLeaderboard(req.userId, new Date(), prisma, filter.data));
     }
     catch (error) {
         console.error('Weekly leaderboard load error:', error);

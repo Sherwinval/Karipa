@@ -1,3 +1,4 @@
+import '../widgets/favorite_route_button.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
@@ -244,6 +245,9 @@ class _RouteCard extends StatelessWidget {
             else
               Text('Map preview unavailable', style: supportingText),
             const SizedBox(height: AppSpacing.lg),
+            Align(
+                alignment: Alignment.centerRight,
+                child: FavoriteRouteButton(route: route)),
             Semantics(
               header: true,
               child: Text(routeDisplayName(route),
