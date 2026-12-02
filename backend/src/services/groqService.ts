@@ -93,6 +93,8 @@ export async function interpretRoutePreferences(
     systemInstruction: 'Interpret the user intent conservatively. Return only the required JSON object.',
     temperature: 0,
     maxTokens: 400,
+    timeoutMs: 1500,
+    maxRetries: 0,
   }, 'route_preference_interpretation', 'route_preference_interpretation', routePreferenceInterpretationSchema);
   return parseModelResponse(text, routePreferenceInterpretationValidator);
 }
@@ -112,6 +114,10 @@ export async function evaluateRouteCandidates(
     distanceKm: candidate.distanceKm,
     absoluteDeviationKm: candidate.absoluteDeviationKm,
     isLoop: candidate.isLoop,
+    generationNote: candidate.generationNote ?? null,
+    calibrated: candidate.calibrated ?? false,
+    distanceMethod: candidate.distanceMethod ?? 'provider',
+    backtrackingRatio: candidate.backtrackingRatio ?? null,
     majorRoadRatio: candidate.majorRoadRatio ?? null,
     sidewalkRatio: candidate.sidewalkRatio ?? null,
     cyclingLaneRatio: candidate.cyclingLaneRatio ?? null,
@@ -120,8 +126,8 @@ export async function evaluateRouteCandidates(
     `Evaluate these already-validated ${activityType} route candidates.`,
     `Requested target: ${targetDistanceKm} km.`,
     `Preferences: ${JSON.stringify(preferences)}.`,
-    'Rank every candidate exactly once, prioritizing distance deviation and then supplied preference measurements.',
-    'Give every candidate a concise evidence-based reason and provide an overall distance insight.',
+    'Rank every candidate exactly once by increasing absolute distance deviation. Use preferences to break equal-distance ties only.',
+    'Give every candidate a clear, encouraging evidence-based reason and an overall distance insight. State the actual distance and deviation from the target. Mention calibrated loops, trimmed out-and-back distances, supplied backtracking and generationNote relaxations when present. Exact-distance geometry does not imply an exact duration.',
     'Do not infer road quality, safety, scenery, shade, accessibility, or a feature absent from the supplied facts.',
     JSON.stringify(candidateData),
   ].join('\n');
@@ -129,7 +135,9 @@ export async function evaluateRouteCandidates(
   const { text } = await generateJson(prompt, {
     systemInstruction: 'Rank and explain only the supplied valid candidates. Return the required JSON object.',
     temperature: 0,
-    maxTokens: 700,
+    maxTokens: 1600,
+    timeoutMs: 2400,
+    maxRetries: 0,
   }, 'route_candidate_evaluation', 'route_candidate_evaluation', routeCandidateEvaluationSchema);
   const parsed = parseModelResponse(text, routeCandidateEvaluationValidator);
   const expectedIds = new Set(candidates.map((candidate) => candidate.id));
@@ -168,9 +176,9 @@ export async function suggestCandidateAdjustments(
   candidateDistancesKm: number[],
 ): Promise<RouteCandidateAdjustment> {
   const prompt = [
-    `The Valhalla-backed ${activityType} generator found no candidate within ${maximumDeviationKm} km of the ${targetDistanceKm} km target.`,
+    `The Valhalla-backed ${activityType} generator needs at least three distinct candidates within ${maximumDeviationKm} km of the ${targetDistanceKm} km target.`,
     `Actual returned candidate distances in km: ${JSON.stringify(candidateDistancesKm.slice(0, 8))}.`,
-    'Choose zero, one, or two additional route construction scale factors from exactly 0.5, 0.9, 1.1, and 1.5.',
+    'Choose zero, one, or two additional route construction scale factors from exactly 0.5, 0.75, 0.9, 1.1, 1.25, and 1.5.',
     'Select scales that may produce a closer network-routed route. These are only waypoint-generation hints; Valhalla will calculate and validate every route.',
     'Explain the mismatch without claiming what caused it, and suggest practical alternatives if the target remains unavailable.',
   ].join('\n');
@@ -178,6 +186,8 @@ export async function suggestCandidateAdjustments(
     systemInstruction: 'Choose only from allowed scale values. Never create coordinates or claim a route exists. Return concise JSON.',
     temperature: 0,
     maxTokens: 500,
+    timeoutMs: 1100,
+    maxRetries: 0,
   }, 'candidate_adjustment', 'candidate_adjustment', candidateAdjustmentSchema);
   return parseModelResponse(text, candidateAdjustmentValidator);
 }

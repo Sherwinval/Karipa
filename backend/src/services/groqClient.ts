@@ -74,13 +74,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export async function generateJson(
   prompt: string,
-  options: { temperature: number; maxTokens: number; systemInstruction?: string },
+  options: { temperature: number; maxTokens: number; systemInstruction?: string; timeoutMs?: number; maxRetries?: number },
   operation: string,
   schemaName: string,
   schema: Record<string, unknown>,
 ): Promise<{ text: string; inputTokens?: number; outputTokens?: number }> {
   const startedAt = Date.now();
   let retryCount = 0;
+  const maxRetries = options.maxRetries ?? MAX_RETRIES;
   usageMetrics.operations++;
   try {
     if (process.env.GROQ_ENABLED?.trim().toLowerCase() === 'false') {
@@ -88,7 +89,7 @@ export async function generateJson(
     }
     const apiKey = getApiKey();
     let response: Response | undefined;
-    while (retryCount <= MAX_RETRIES) {
+    while (retryCount <= maxRetries) {
       usageMetrics.requests++;
       try {
         response = await fetch(API_URL, {
@@ -112,11 +113,11 @@ export async function generateJson(
             temperature: options.temperature,
             max_tokens: options.maxTokens,
           }),
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+          signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
         });
       } catch (error) {
         const mappedError = handleGroqError(error);
-        if (retryCount < MAX_RETRIES && mappedError.code === 'NETWORK_ERROR') {
+        if (retryCount < maxRetries && mappedError.code === 'NETWORK_ERROR') {
           retryCount++;
           usageMetrics.retries++;
           continue;
@@ -124,7 +125,7 @@ export async function generateJson(
         throw mappedError;
       }
 
-      if (response.ok || response.status < 500 || retryCount >= MAX_RETRIES) break;
+      if (response.ok || response.status < 500 || retryCount >= maxRetries) break;
       retryCount++;
       usageMetrics.retries++;
       await new Promise((resolve) => setTimeout(resolve, 200));

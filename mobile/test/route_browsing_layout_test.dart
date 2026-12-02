@@ -67,7 +67,7 @@ void main() {
           expect(
               find.text('0.10 km above your 4.00 km target'), findsOneWidget);
           expect(find.text(_technicalName), findsNothing);
-          expect(find.text(_reasoning), findsNothing);
+          expect(find.text(_reasoning), findsOneWidget);
           expect(tester.takeException(), isNull);
 
           await _tap(tester, view);
@@ -161,7 +161,9 @@ void main() {
     expect(find.text('Cycling · 2.5 mi target'), findsOneWidget);
     expect(find.text('2 routes available'), findsOneWidget);
     expect(
-        find.text('No route is within 0.31 mi of the target.'), findsOneWidget);
+        find.text(
+            'These are the closest available alternatives. Compare each distance with your target.'),
+        findsOneWidget);
     expect(find.text(_notice), findsOneWidget);
     expect(find.textContaining('Deterministic ranking was used'), findsNothing);
     await _tap(tester, find.text('How routes are ranked'));
@@ -184,6 +186,38 @@ void main() {
     expect(find.text(customName), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final count in [3, 5]) {
+    testWidgets(
+        'shows $count options with reasoning and non-blocking fallback notes',
+        (tester) async {
+      const note = 'Loop constraint relaxed to offer an alternative.';
+      const insight = 'Here are options close to your 7.5 km target.';
+      final routes = List.generate(
+          count,
+          (index) => _route({
+                'id': 'option-$index',
+                'targetDistanceKm': 7.5,
+                'distanceKm': 7.2 + index * 0.1,
+                'generationNote': index == 0 ? note : null,
+                'distanceInsight': index == 0 ? insight : null,
+                'reasoning': 'Reason for option $index',
+              }));
+      await _pumpRoutes(tester, routes: routes, targetDistanceKm: 7.5);
+      expect(find.text('$count routes available'), findsOneWidget);
+      expect(find.textContaining(RegExp('^Running.*7[.]5 km target')),
+          findsOneWidget);
+      expect(find.text(note), findsWidgets);
+      expect(find.text(insight), findsOneWidget);
+      for (var index = 0; index < count; index++) {
+        await tester.scrollUntilVisible(
+            find.text('Reason for option $index'), 120);
+        expect(find.text('Reason for option $index'), findsOneWidget);
+      }
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('shows an empty result with no route actions', (tester) async {
     await _pumpRoutes(tester, routes: [], activity: 'walking');
@@ -218,9 +252,11 @@ void main() {
       });
       await _pumpRoutes(tester, routes: [route], activity: 'jogging');
       await _tap(tester, find.text('How routes are ranked'));
-      expect(find.textContaining('AI explanations and preference signals'),
+      expect(find.textContaining('AI ranks the closest available options'),
           findsOneWidget);
-      expect(find.text('Only routes within 0.50 km of the target are shown.'),
+      expect(
+          find.text(
+              'Routes near your target are prioritized; alternatives may vary by more than 0.50 km.'),
           findsOneWidget);
       expect(find.text('Matches your 4.00 km target'), findsOneWidget);
       expect(find.text('Loop route'), findsOneWidget);
@@ -289,6 +325,7 @@ Future<List<RouteSettings>> _pumpRoutes(
   double scale = 1.0,
   Brightness brightness = Brightness.light,
   String activity = 'running',
+  double targetDistanceKm = 4.0,
   bool imperial = false,
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -316,7 +353,7 @@ Future<List<RouteSettings>> _pumpRoutes(
         '/recommendations': (_) => RecommendedRoutesScreen(
               routes: routes,
               activity: activity,
-              targetDistanceKm: 4,
+              targetDistanceKm: targetDistanceKm,
               currentLocation: _currentLocation,
             ),
       },

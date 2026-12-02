@@ -19,6 +19,8 @@ class PathRoute {
   final String matchLabel;
   final String reasoning;
   final String? preferenceNotice;
+  final String? generationNote;
+  final String? distanceInsight;
   final List<LatLng> coordinates;
   final Map<String, dynamic> features;
   final Map<String, dynamic> rawJson;
@@ -42,6 +44,8 @@ class PathRoute {
     required this.matchLabel,
     required this.reasoning,
     this.preferenceNotice,
+    this.generationNote,
+    this.distanceInsight,
     required this.coordinates,
     required this.features,
     required this.rawJson,
@@ -88,6 +92,8 @@ class PathRoute {
       matchLabel: json['matchLabel'] ?? 'Recommended',
       reasoning: json['reasoning'] ?? 'Optimal for activity',
       preferenceNotice: json['preferenceNotice'] as String?,
+      generationNote: json['generationNote'] as String?,
+      distanceInsight: json['distanceInsight'] as String?,
       coordinates: coords,
       features: (json['features'] as Map<String, dynamic>?) ?? {},
       rawJson: json,

@@ -58,7 +58,7 @@ export const candidateAdjustmentSchema = {
   properties: {
     additionalScales: {
       type: 'array',
-      items: { type: 'number', enum: [0.5, 0.9, 1.1, 1.5] },
+      items: { type: 'number', enum: [0.5, 0.75, 0.9, 1.1, 1.25, 1.5] },
     },
     explanation: { type: 'string' },
     suggestions: { type: 'array', items: { type: 'string' } },
@@ -122,7 +122,7 @@ export const routeCandidateEvaluationValidator = z.object({
 
 export const candidateAdjustmentValidator = z.object({
   additionalScales: z.array(
-    z.number().refine((scale) => [0.5, 0.9, 1.1, 1.5].includes(scale)),
+    z.number().refine((scale) => [0.5, 0.75, 0.9, 1.1, 1.25, 1.5].includes(scale)),
   ).max(2),
   explanation: z.string().min(1).max(500),
   suggestions: z.array(z.string().min(1).max(200)).max(4),

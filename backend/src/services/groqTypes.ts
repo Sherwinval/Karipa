@@ -23,6 +23,10 @@ export interface RouteRecommendationRequest {
 }
 
 export interface RouteCandidateForRanking {
+  calibrated?: boolean;
+  distanceMethod?: 'provider' | 'trimmed_geometry';
+  backtrackingRatio?: number;
+  generationNote?: string;
   id: string;
   distanceKm: number;
   absoluteDeviationKm: number;

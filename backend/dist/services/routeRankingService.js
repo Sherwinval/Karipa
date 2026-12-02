@@ -1,5 +1,7 @@
+import { selectAccurateRoutes } from './routeAccuracy.js';
+import { withinDeadline } from './deadline.js';
 import { validateAndDeduplicateCandidateRoutes, } from './routingService.js';
-import { rankRouteCandidateIds, } from './geminiService.js';
+import { evaluateRouteCandidates, isGroqEnabled, } from './groqService.js';
 function ratio(value) {
     return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
 }
@@ -31,13 +33,13 @@ function preferenceScore(route, preferences, activity) {
     }
     return criteria === 0 ? 0.5 : score / criteria;
 }
-export async function rankCandidateRoutes(activity, targetDistanceKm, preferences, routes, aiRanker = rankRouteCandidateIds) {
+export async function rankCandidateRoutes(activity, targetDistanceKm, preferences, routes, aiRanker = evaluateRouteCandidates) {
     if (!Number.isFinite(targetDistanceKm) || targetDistanceKm <= 0)
         return [];
-    const validatedRoutes = validateAndDeduplicateCandidateRoutes(routes, targetDistanceKm);
+    const validatedRoutes = selectAccurateRoutes(validateAndDeduplicateCandidateRoutes(routes, targetDistanceKm), targetDistanceKm);
     if (validatedRoutes.length === 0)
         return [];
-    const scored = validatedRoutes.map((route) => {
+    let scored = validatedRoutes.map((route) => {
         const distanceDeltaKm = Math.abs(route.distanceKm - targetDistanceKm);
         const distanceScore = Math.max(0, 100 - (distanceDeltaKm / targetDistanceKm) * 100);
         const preferencesScore = preferenceScore(route, preferences, activity.toLowerCase());
@@ -45,65 +47,65 @@ export async function rankCandidateRoutes(activity, targetDistanceKm, preference
             route,
             distanceDeltaKm,
             preferenceScore: preferencesScore,
-            score: Number(distanceScore.toFixed(1)),
+            score: Number(Math.max(0, distanceScore - (route.features.isLoop ? Math.min(50, (route.features.backtrackingRatio ?? 0) * 100) : 0)).toFixed(1)),
         };
     });
-    let aiOrder;
-    let aiResolvedTie = false;
-    if (process.env.AI_ROUTE_RANKING_ENABLED?.trim().toLowerCase() !== 'false') {
-        const primaryOrder = [...scored].sort((a, b) => a.distanceDeltaKm - b.distanceDeltaKm ||
-            b.preferenceScore - a.preferenceScore ||
-            a.route.id.localeCompare(b.route.id));
-        const tiedGroups = [];
-        for (const item of primaryOrder) {
-            const currentGroup = tiedGroups[tiedGroups.length - 1];
-            if (currentGroup &&
-                currentGroup[0].distanceDeltaKm === item.distanceDeltaKm &&
-                currentGroup[0].preferenceScore === item.preferenceScore) {
-                currentGroup.push(item);
-            }
-            else {
-                tiedGroups.push([item]);
-            }
-        }
-        aiOrder = new Map();
-        for (const group of tiedGroups) {
-            if (group.length < 2)
-                continue;
-            try {
-                const candidates = group.map(({ route, distanceDeltaKm }) => ({
-                    id: route.id,
-                    distanceKm: route.distanceKm,
-                    absoluteDeviationKm: distanceDeltaKm,
-                    isLoop: route.features.isLoop,
-                }));
-                const aiRankedIds = await aiRanker(activity, targetDistanceKm, preferences.preferLoop === true, candidates);
-                const validIds = new Set(candidates.map(({ id }) => id));
-                const returnedIds = new Set(aiRankedIds);
-                if (aiRankedIds.length !== validIds.size ||
-                    returnedIds.size !== validIds.size ||
-                    aiRankedIds.some((id) => !validIds.has(id))) {
-                    throw new Error('AI returned missing, duplicate, or unknown route identifiers');
-                }
-                aiResolvedTie = true;
-                aiRankedIds.forEach((id, index) => aiOrder.set(id, index));
-            }
-            catch (error) {
-                const errorCode = typeof error === 'object' && error !== null && 'code' in error
-                    ? String(error.code)
-                    : 'INVALID_RANKING';
-                console.warn(`AI route tie-break unavailable (${errorCode}); using deterministic fallback`);
-            }
-        }
-        if (!aiResolvedTie)
-            aiOrder = undefined;
-    }
     scored.sort((a, b) => a.distanceDeltaKm - b.distanceDeltaKm ||
-        b.preferenceScore - a.preferenceScore ||
-        (aiOrder?.get(a.route.id) ?? 0) - (aiOrder?.get(b.route.id) ?? 0) ||
-        a.route.id.localeCompare(b.route.id));
-    return scored.map((item, index) => {
+        b.preferenceScore - a.preferenceScore || a.route.id.localeCompare(b.route.id));
+    scored = scored.slice(0, 5);
+    let aiOrder;
+    let aiReasons;
+    const nearest = scored[0];
+    let distanceInsight = `Closest available option: ${nearest.route.distanceKm.toFixed(2)} km, ${nearest.distanceDeltaKm.toFixed(2)} km from your ${targetDistanceKm} km target.`;
+    if (aiRanker !== evaluateRouteCandidates || isGroqEnabled()) {
+        try {
+            const candidates = scored.map(({ route, distanceDeltaKm }) => ({
+                id: route.id,
+                distanceKm: route.distanceKm,
+                absoluteDeviationKm: distanceDeltaKm,
+                isLoop: route.features.isLoop,
+                generationNote: route.generationNote,
+                calibrated: route.features.calibrated,
+                distanceMethod: route.features.distanceMethod,
+                backtrackingRatio: route.features.backtrackingRatio,
+                majorRoadRatio: route.features.majorRoadRatio,
+                sidewalkRatio: route.features.sidewalkRatio,
+                cyclingLaneRatio: route.features.cyclingLaneRatio,
+            }));
+            const evaluation = await withinDeadline(aiRanker(activity, targetDistanceKm, preferences, candidates), 2500);
+            const validIds = new Set(candidates.map(({ id }) => id));
+            const returnedIds = new Set(evaluation.rankedRouteIds);
+            if (evaluation.rankedRouteIds.length !== validIds.size ||
+                returnedIds.size !== validIds.size ||
+                evaluation.rankedRouteIds.some((id) => !validIds.has(id)) ||
+                evaluation.candidateReasons.length !== validIds.size ||
+                new Set(evaluation.candidateReasons.map(({ routeId }) => routeId)).size !== validIds.size ||
+                evaluation.candidateReasons.some(({ routeId, reason }) => !validIds.has(routeId) || typeof reason !== 'string' || reason.length === 0) ||
+                typeof evaluation.distanceInsight !== 'string' ||
+                evaluation.distanceInsight.length === 0) {
+                throw new Error('AI returned missing, duplicate, or unknown route identifiers');
+            }
+            aiOrder = new Map(evaluation.rankedRouteIds.map((id, index) => [id, index]));
+            aiReasons = new Map(evaluation.candidateReasons.map(({ routeId, reason }) => [routeId, reason]));
+            distanceInsight = evaluation.distanceInsight;
+        }
+        catch (error) {
+            const errorCode = typeof error === 'object' && error !== null && 'code' in error
+                ? String(error.code)
+                : 'INVALID_RANKING';
+            console.warn(`AI route ranking unavailable (${errorCode}); using deterministic fallback`);
+        }
+    }
+    if (aiOrder && scored.length > 1) {
+        scored.sort((a, b) => {
+            const difference = a.distanceDeltaKm - b.distanceDeltaKm;
+            return Math.abs(difference) > 1e-6 ? difference : aiOrder.get(a.route.id) - aiOrder.get(b.route.id);
+        });
+    }
+    return scored.slice(0, 5).map((item, index) => {
         const reasons = [`${item.route.distanceKm.toFixed(2)} km; ${item.distanceDeltaKm.toFixed(2)} km from target`];
+        if (item.distanceDeltaKm === nearest.distanceDeltaKm)
+            reasons.push(`Closest to your ${targetDistanceKm} km target`);
         if (preferences.preferLoop && item.route.features.isLoop)
             reasons.push('Preferred loop route');
         if (preferences.avoidMajorRoads && item.route.features.majorRoadRatio !== undefined) {
@@ -118,6 +120,12 @@ export async function rankCandidateRoutes(activity, targetDistanceKm, preference
             item.route.features.cyclingLaneRatio >= 0.5) {
             reasons.push('Cycling infrastructure available');
         }
+        if (item.route.generationNote)
+            reasons.push(item.route.generationNote);
+        if (aiReasons?.has(item.route.id))
+            reasons.push(aiReasons.get(item.route.id));
+        if (index === 0 && distanceInsight)
+            reasons.push(distanceInsight);
         const suitability = item.score >= 85
             ? 'Excellent match'
             : item.score >= 70
@@ -134,6 +142,7 @@ export async function rankCandidateRoutes(activity, targetDistanceKm, preference
             reasoning: reasons.join(' • '),
             absoluteDistanceDeviationKm: Number(item.distanceDeltaKm.toFixed(2)),
             percentageDistanceDeviation: Number(((item.distanceDeltaKm / targetDistanceKm) * 100).toFixed(1)),
+            distanceInsight,
             rankingSource: aiOrder ? 'ai_assisted' : 'deterministic_fallback',
         };
     });

@@ -109,9 +109,14 @@ function forwardOutput(stream, write, onLine = () => {}) {
 
 export function observeTunnelProcess(child, handlers, secrets = []) {
   let spawnError;
+  let provisioningRateLimited = false;
   const onTunnelOutput = (line) => {
     const url = extractQuickTunnelUrl(line);
     if (url) handlers.onUrl(url);
+    if (/quick tunnel provisioning failed with status 429\b/i.test(line)) {
+      provisioningRateLimited = true;
+    }
+    if (line.includes('Registered tunnel connection')) handlers.onRegistered?.();
   };
 
   forwardOutput(
@@ -129,8 +134,44 @@ export function observeTunnelProcess(child, handlers, secrets = []) {
     handlers.onError(error);
   });
   child.on('close', (code, signal) => {
-    handlers.onExit({ code, signal, spawnError });
+    handlers.onExit({ code, signal, spawnError, provisioningRateLimited });
   });
+}
+
+/** Retry provisioning sparingly; restarting cloudflared cannot bypass a 429. */
+export function createQuickTunnelRetryController(restart, {
+  setTimer = setTimeout,
+  clearTimer = clearTimeout,
+  random = Math.random,
+  log = console.warn,
+} = {}) {
+  let retries = 0;
+  let timer = null;
+  let stopped = false;
+  return {
+    schedule() {
+      if (stopped || timer !== null) return;
+      if (retries >= 3) {
+        log('TUNNEL STATUS: Cloudflare still limits Quick Tunnel provisioning after 3 retries. Public mobile access is unavailable. Wait before restarting npm run dev, or use a configured local API / named Cloudflare Tunnel.');
+        return;
+      }
+      const milliseconds = 60000 * 2 ** retries + Math.floor(random() * 10000);
+      retries++;
+      log(`TUNNEL STATUS: Cloudflare rate-limited Quick Tunnel creation (HTTP 429). Retry ${retries}/3 in ${Math.ceil(milliseconds / 1000)} seconds. The local backend remains available; public mobile access is unavailable until a tunnel connects. Avoid restarting npm run dev during this cooldown.`);
+      timer = setTimer(() => {
+        timer = null;
+        if (stopped) return;
+        Promise.resolve().then(() => {
+          if (!stopped) return restart();
+        }).catch((error) => log(`TUNNEL STATUS: Could not restart cloudflared: ${error.message}`));
+      }, milliseconds);
+    },
+    stop() {
+      stopped = true;
+      if (timer !== null) clearTimer(timer);
+      timer = null;
+    },
+  };
 }
 
 function delay(milliseconds) {
@@ -164,6 +205,7 @@ export async function publishTunnelUrl(configuration, url, method = 'POST') {
     ...(method === 'POST' ? { body: JSON.stringify({ url }) } : {}),
     signal: AbortSignal.timeout(5000),
   });
+  console.info(`DISCOVERY STATUS: ${method} returned HTTP ${response.status}.`);
   if (!response.ok) {
     throw new Error(`Discovery service returned HTTP ${response.status}.`);
   }
@@ -176,6 +218,7 @@ async function updateDiscoveryUntilPublished(configuration, url, isCurrent, isSh
       console.log('DISCOVERY STATUS: Current tunnel URL published.');
       return;
     } catch (error) {
+      console.warn(`DISCOVERY STATUS: Publish attempt ${attempt + 1} failed: ${error.cause?.code ?? error.name}: ${error.message}`);
       if (attempt === 4) {
         console.error(`Could not publish tunnel URL to the discovery service: ${error.message}`);
         return;
@@ -189,14 +232,15 @@ export async function waitForTunnelHealth(
   url,
   isCurrentTunnel,
   isShuttingDown,
-  maxAttempts = Number.POSITIVE_INFINITY,
-  retryDelayMilliseconds = 3000,
+  maxAttempts = 4,
+  retryDelayMilliseconds = 1000,
+  isRegistered = () => false,
+  timeoutMilliseconds = 4000,
 ) {
-  let hasWarned = false;
   for (let attempt = 0; attempt < maxAttempts && isCurrentTunnel() && !isShuttingDown(); attempt += 1) {
     try {
       const response = await fetch(`${url}/api/health`, {
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(timeoutMilliseconds),
       });
       if (response.ok) {
         const body = await response.json();
@@ -205,14 +249,17 @@ export async function waitForTunnelHealth(
           return true;
         }
       }
-    } catch {
-      // Quick Tunnel DNS and routing can take time to become available.
+      console.warn(`TUNNEL STATUS: Health attempt ${attempt + 1} failed: HTTP ${response.status}, invalid or unsuccessful health response.`);
+    } catch (error) {
+      console.warn(`TUNNEL STATUS: Health attempt ${attempt + 1} failed: ${error.cause?.code ?? error.name}: ${error.message}`);
     }
-    if (!hasWarned && isCurrentTunnel() && !isShuttingDown()) {
-      console.warn('TUNNEL STATUS: Waiting for the public health check to succeed before publishing the URL.');
-      hasWarned = true;
+    if (attempt + 1 < maxAttempts && isCurrentTunnel() && !isShuttingDown()) {
+      await delay(retryDelayMilliseconds);
     }
-    await delay(retryDelayMilliseconds);
+  }
+  if (isRegistered() && isCurrentTunnel() && !isShuttingDown()) {
+    console.warn('TUNNEL STATUS: Cloudflare registered the tunnel, but local health checks failed (possibly cached DNS NXDOMAIN). Publishing the URL after the retry grace period; public reachability is unverified.');
+    return true;
   }
   return false;
 }
@@ -252,6 +299,8 @@ export async function runDevelopmentServer() {
   let tunnel;
   let shuttingDown = false;
   let tunnelUrl = null;
+  let tunnelRegistered = false;
+  let healthRetriesExhausted = false;
   let urlWrite = Promise.resolve();
   let discoveryUpdate = Promise.resolve();
   let discoveryCleanup = Promise.resolve();
@@ -260,6 +309,9 @@ export async function runDevelopmentServer() {
 
   try {
     discoveryConfiguration = getDiscoveryConfiguration();
+    console.log(discoveryConfiguration
+      ? 'DISCOVERY STATUS: Publishing configured (HTTPS endpoint and token present).'
+      : 'DISCOVERY STATUS: Not configured. Set KARIPA_TUNNEL_DISCOVERY_URL and KARIPA_TUNNEL_DISCOVERY_TOKEN to enable mobile discovery.');
   } catch (error) {
     console.error(error.message);
   }
@@ -288,88 +340,120 @@ export async function runDevelopmentServer() {
   server.stdout.pipe(process.stdout);
   server.stderr.pipe(process.stderr);
 
-  try {
-    tunnel = spawn('cloudflared', ['tunnel', '--url', localApiOrigin], {
-      cwd: backendDirectory,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-      env: getCloudflaredEnvironment(),
-    });
-  } catch (error) {
-    console.error(`Could not start cloudflared: ${error.message}`);
-    console.error(cloudflaredInstallInstructions());
-  }
+  const tunnelRetry = createQuickTunnelRetryController(async () => {
+    await discoveryCleanup;
+    if (!shuttingDown) startTunnel();
+  });
 
-  if (tunnel) {
-    observeTunnelProcess(
-      tunnel,
-      {
-      onUrl: (url) => {
-        if (tunnelUrl === url) return;
-        tunnelUrl = url;
-        console.log(`KARIPA PUBLIC API: ${url}`);
-        console.log('TUNNEL STATUS: CONNECTING');
-        urlWrite = writeFile(tunnelUrlFile, `${url}\n`, 'utf8').catch((error) => {
-          console.error(`Could not save the tunnel URL: ${error.message}`);
-        });
-        tunnelHealthCheck = waitForTunnelHealth(
-          url,
-          () => tunnelUrl === url,
-          () => shuttingDown,
-        ).then(async (isHealthy) => {
-          if (!isHealthy || tunnelUrl !== url || shuttingDown) return;
-          if (!discoveryConfiguration) {
-            console.warn(
-              'DISCOVERY STATUS: Not configured. The mobile app cannot discover new tunnel URLs until a stable discovery service is configured.',
-            );
-            return;
-          }
-          discoveryUpdate = updateDiscoveryUntilPublished(
-            discoveryConfiguration,
-            url,
-            () => tunnelUrl === url,
-            () => shuttingDown,
-          );
-          await discoveryUpdate;
-        });
-      },
-      onError: (error) => {
-        if (error.code === 'ENOENT') {
-          console.error('cloudflared was not found on PATH. The backend will continue without a public tunnel.');
-          console.error(cloudflaredInstallInstructions());
-        } else {
-          console.error(`Could not start cloudflared: ${error.message}`);
-        }
-      },
-      onExit: ({ code, signal, spawnError }) => {
-        if (tunnelUrl) {
-          const previousUrl = tunnelUrl;
-          tunnelUrl = null;
-          console.warn(`TUNNEL STATUS: DISCONNECTED (code ${code ?? 'none'}, signal ${signal ?? 'none'})`);
-          discoveryCleanup = Promise.all([urlWrite, discoveryUpdate]).then(async () => {
-            await removeTunnelUrlFile();
-            if (discoveryConfiguration) {
-              await publishTunnelUrl(discoveryConfiguration, previousUrl, 'DELETE').catch((error) => {
-                if (!shuttingDown) {
-                  console.error(`Could not clear the discovery URL: ${error.message}`);
+  function startTunnel() {
+    if (shuttingDown) return;
+    tunnel = undefined;
+    try {
+      tunnel = spawn('cloudflared', ['tunnel', '--url', localApiOrigin], {
+        cwd: backendDirectory,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        windowsHide: true,
+        env: getCloudflaredEnvironment(),
+      });
+    } catch (error) {
+      console.error(`Could not start cloudflared: ${error.message}`);
+      console.error(cloudflaredInstallInstructions());
+    }
+
+    if (tunnel) {
+      observeTunnelProcess(
+        tunnel,
+        {
+          onRegistered: () => {
+            tunnelRegistered = true;
+            if (healthRetriesExhausted && tunnelUrl && !shuttingDown && discoveryConfiguration) {
+              healthRetriesExhausted = false;
+              console.warn('TUNNEL STATUS: Registration arrived after local health retries; publishing the URL with public reachability unverified.');
+              const url = tunnelUrl;
+              discoveryUpdate = updateDiscoveryUntilPublished(
+                discoveryConfiguration, url, () => tunnelUrl === url, () => shuttingDown,
+              );
+            }
+          },
+          onUrl: (url) => {
+            if (tunnelUrl === url) return;
+            tunnelUrl = url;
+            healthRetriesExhausted = false;
+            console.log(`KARIPA PUBLIC API: ${url}`);
+            console.log('TUNNEL STATUS: CONNECTING');
+            urlWrite = writeFile(tunnelUrlFile, `${url}\n`, 'utf8').catch((error) => {
+              console.error(`Could not save the tunnel URL: ${error.message}`);
+            });
+            tunnelHealthCheck = waitForTunnelHealth(
+              url,
+              () => tunnelUrl === url,
+              () => shuttingDown,
+              4,
+              1000,
+              () => tunnelRegistered,
+            ).then(async (isHealthy) => {
+              if (tunnelUrl !== url || shuttingDown) return;
+              if (!isHealthy) {
+                healthRetriesExhausted = true;
+                return;
+              }
+              if (!discoveryConfiguration) {
+                console.warn(
+                  'DISCOVERY STATUS: Not configured. The mobile app cannot discover new tunnel URLs until a stable discovery service is configured.',
+                );
+                return;
+              }
+              discoveryUpdate = updateDiscoveryUntilPublished(
+                discoveryConfiguration,
+                url,
+                () => tunnelUrl === url,
+                () => shuttingDown,
+              );
+              await discoveryUpdate;
+            });
+          },
+          onError: (error) => {
+            if (error.code === 'ENOENT') {
+              console.error('cloudflared was not found on PATH. The backend will continue without a public tunnel.');
+              console.error(cloudflaredInstallInstructions());
+            } else {
+              console.error(`Could not start cloudflared: ${error.message}`);
+            }
+          },
+          onExit: ({ code, signal, spawnError, provisioningRateLimited }) => {
+            tunnelRegistered = false;
+            if (tunnelUrl) {
+              const previousUrl = tunnelUrl;
+              tunnelUrl = null;
+              console.warn(`TUNNEL STATUS: DISCONNECTED (code ${code ?? 'none'}, signal ${signal ?? 'none'})`);
+              discoveryCleanup = Promise.all([urlWrite, discoveryUpdate]).then(async () => {
+                await removeTunnelUrlFile();
+                if (discoveryConfiguration) {
+                  await publishTunnelUrl(discoveryConfiguration, previousUrl, 'DELETE').catch((error) => {
+                    if (!shuttingDown) {
+                      console.error(`Could not clear the discovery URL: ${error.message}`);
+                    }
+                  });
                 }
               });
             }
-          });
-        }
-        if (!shuttingDown && !spawnError && code !== 0) {
-          console.error('Cloudflare Tunnel stopped unexpectedly; the backend will keep running.');
-        }
-      },
-      },
-      [
-        discoveryConfiguration?.token,
-        process.env.KARIPA_TUNNEL_DISCOVERY_TOKEN,
-      ],
-    );
-  } else {
-    console.error('The backend will continue running without a public tunnel.');
+            if (!shuttingDown && !spawnError && provisioningRateLimited) {
+              tunnelRetry.schedule();
+            } else if (!shuttingDown && !spawnError && code !== 0) {
+              console.error('Cloudflare Tunnel stopped unexpectedly; the backend will keep running.');
+            }
+          },
+        },
+        [
+          discoveryConfiguration?.token,
+          process.env.KARIPA_TUNNEL_DISCOVERY_TOKEN,
+        ],
+      );
+    } else {
+      console.error('The backend will continue running without a public tunnel.');
+    }
   }
+  startTunnel();
 
   let resolveStop;
   const stopRequested = new Promise((resolveStopRequest) => {
@@ -389,6 +473,7 @@ export async function runDevelopmentServer() {
 
   const stopped = await stopRequested;
   shuttingDown = true;
+  tunnelRetry.stop();
   console.log('Stopping Karipa backend and Cloudflare Tunnel...');
   await Promise.all([stopChild(tunnel), stopChild(server)]);
   await tunnelHealthCheck;

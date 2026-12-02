@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { cloudflaredInstallInstructions, extractQuickTunnelUrl, getCloudflaredEnvironment, observeTunnelProcess, publishTunnelUrl, redactTunnelSecrets, stopChild, waitForTunnelHealth } from './dev-with-tunnel.mjs';
+import { createQuickTunnelRetryController, cloudflaredInstallInstructions, extractQuickTunnelUrl, getCloudflaredEnvironment, observeTunnelProcess, publishTunnelUrl, redactTunnelSecrets, stopChild, waitForTunnelHealth } from './dev-with-tunnel.mjs';
 import tunnelDiscovery from '../tunnel-discovery/worker.js';
 
 test('extracts only HTTPS Quick Tunnel URLs from cloudflared output', () => {
@@ -185,4 +185,120 @@ test('terminates child processes during shutdown', async () => {
 
   await stopChild(child);
   assert.equal(child.exitCode, 0);
+});
+
+test('reports registration independently of URL detection', () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+  let registered = false;
+  observeTunnelProcess(child, {
+    onUrl: () => {}, onRegistered: () => { registered = true; },
+    onError: () => {}, onExit: () => {},
+  });
+  child.stderr.write('Registered tunnel connection connIndex=0\n');
+  assert.equal(registered, true);
+});
+
+test('bounds stalled health checks and permits publication only after registration', async () => {
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = (_url, options) => new Promise((_, reject) => {
+    requests++;
+    options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+  });
+  // Keep node:test alive while AbortSignal.timeout uses an unreferenced timer.
+  const keepAlive = setInterval(() => {}, 1000);
+  try {
+    const ready = await waitForTunnelHealth('https://new.trycloudflare.com',
+      () => true, () => false, 4, 0, () => true, 5);
+    assert.equal(ready, true);
+    assert.equal(requests, 4);
+    let publishedUrl;
+    globalThis.fetch = async (_endpoint, options) => {
+      publishedUrl = JSON.parse(options.body).url;
+      return new Response(null, { status: 200 });
+    };
+    if (ready) await publishTunnelUrl(
+      { endpoint: 'https://discovery.example/api/tunnel', token: 'test-token' },
+      'https://new.trycloudflare.com',
+    );
+    assert.equal(publishedUrl, 'https://new.trycloudflare.com');
+    globalThis.fetch = (_url, options) => new Promise((_, reject) => {
+      options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+    });
+    assert.equal(await waitForTunnelHealth('https://new.trycloudflare.com',
+      () => true, () => false, 1, 0, () => false, 5), false);
+    assert.equal(await waitForTunnelHealth('https://new.trycloudflare.com',
+      () => false, () => false, 1, 0, () => true, 5), false);
+    assert.equal(await waitForTunnelHealth('https://new.trycloudflare.com',
+      () => true, () => true, 1, 0, () => true, 5), false);
+  } finally {
+    clearInterval(keepAlive);
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test('classifies provisioning HTTP 429 separately from route traffic limits', async () => {
+  for (const [line, expected] of [
+    ['quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed', true],
+    ['request to the local API returned status 429', false],
+  ]) {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough();
+    child.stderr = new PassThrough();
+    let exit;
+    observeTunnelProcess(child, {
+      onUrl: () => {}, onError: () => {}, onExit: (result) => { exit = result; },
+    });
+    // Exercise output assembled from separate chunks, as real cloudflared emits it.
+    child.stderr.write(line.slice(0, 20));
+    child.stderr.write(`${line.slice(20)}\n`);
+    child.emit('close', 1, null);
+    assert.equal(exit.provisioningRateLimited, expected);
+  }
+});
+
+test('backs off provisioning retries, caps attempts, and cancels during shutdown', async () => {
+  const waits = [];
+  const callbacks = new Map();
+  const messages = [];
+  let restarted = 0;
+  const controller = createQuickTunnelRetryController(() => { restarted++; }, {
+    random: () => 0.5,
+    log: (message) => messages.push(message),
+    setTimer: (callback, ms) => {
+      waits.push(ms);
+      callbacks.set(waits.length, callback);
+      return waits.length;
+    },
+    clearTimer: (id) => callbacks.delete(id),
+  });
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    controller.schedule();
+    controller.schedule(); // Do not schedule duplicate retries for one exit.
+    const callback = callbacks.get(attempt);
+    callbacks.delete(attempt);
+    callback();
+    await Promise.resolve();
+  }
+  controller.schedule();
+  assert.deepEqual(waits, [65000, 125000, 245000]);
+  assert.equal(restarted, 3);
+  assert.equal(callbacks.size, 0);
+  assert.match(messages.at(-1), /after 3 retries/);
+
+  const stopped = createQuickTunnelRetryController(() => { restarted++; }, {
+    setTimer: (callback) => { callbacks.set('pending', callback); return 'pending'; },
+    clearTimer: (id) => callbacks.delete(id), log: () => {},
+  });
+  stopped.schedule();
+  const pending = callbacks.get('pending');
+  stopped.stop();
+  stopped.schedule();
+  pending();
+  await Promise.resolve();
+  assert.equal(restarted, 3);
+  assert.equal(callbacks.size, 0);
 });

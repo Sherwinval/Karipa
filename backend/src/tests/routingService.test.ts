@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { rankCandidateRoutes, type RouteCandidateRanker } from '../services/routeRankingService.js';
 import {
   generateCandidateRoutes,
+  getMaximumDistanceDeviationKm,
   validateAndDeduplicateCandidateRoutes,
   type CandidateRoute,
 } from '../services/routingService.js';
@@ -16,8 +17,12 @@ const originalMaximumDeviation = process.env.ROUTE_MAX_DISTANCE_DEVIATION_KM;
 const originalAiRankingEnabled = process.env.AI_ROUTE_RANKING_ENABLED;
 const originalValhallaBaseUrl = process.env.VALHALLA_BASE_URL;
 
+beforeEach(() => { vi.stubEnv('ROUTING_PROVIDER', 'valhalla'); });
+
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   if (originalMaximumDeviation === undefined) {
     delete process.env.ROUTE_MAX_DISTANCE_DEVIATION_KM;
   } else {
@@ -177,19 +182,25 @@ function candidateEvaluation(ids: string[]): RouteCandidateEvaluation {
 }
 
 describe('route distance validation', () => {
+  it('scales preferred and fallback distance ranges with the target', () => {
+    delete process.env.ROUTE_MAX_DISTANCE_DEVIATION_KM;
+    expect(getMaximumDistanceDeviationKm(7.5)).toBe(0.30);
+    expect(getMaximumDistanceDeviationKm(7.5, true)).toBe(2.25);
+    expect(getMaximumDistanceDeviationKm(1)).toBe(0.04);
+  });
   it('applies the documented default distance tolerance', () => {
     delete process.env.ROUTE_MAX_DISTANCE_DEVIATION_KM;
     const candidates = [route('near', 10.1), route('far', 17)];
 
-    expect(validateAndDeduplicateCandidateRoutes(candidates, 10).map((item) => item.id))
+    expect(validateAndDeduplicateCandidateRoutes(candidates, 10, { enforceDistanceTolerance: true }).map((item) => item.id))
       .toEqual(['near']);
   });
 
-  it('applies only an explicitly configured distance tolerance', () => {
-    process.env.ROUTE_MAX_DISTANCE_DEVIATION_KM = '2';
-    const candidates = [route('within', 12), route('outside', 12.01)];
+  it('allows an explicitly tighter distance tolerance', () => {
+    process.env.ROUTE_MAX_DISTANCE_DEVIATION_KM = '0.2';
+    const candidates = [route('within', 10.2), route('outside', 10.21)];
 
-    expect(validateAndDeduplicateCandidateRoutes(candidates, 10).map((item) => item.id))
+    expect(validateAndDeduplicateCandidateRoutes(candidates, 10, { enforceDistanceTolerance: true }).map((item) => item.id))
       .toEqual(['within']);
   });
 
@@ -241,10 +252,10 @@ describe('route distance validation', () => {
   it('handles short targets and filters routes using the configured tolerance', () => {
     delete process.env.ROUTE_MAX_DISTANCE_DEVIATION_KM;
     expect(validateAndDeduplicateCandidateRoutes([route('short', 0.4)], 0.5)).toHaveLength(1);
-    expect(validateAndDeduplicateCandidateRoutes([route('far', 17.99)], 20)).toHaveLength(0);
+    expect(validateAndDeduplicateCandidateRoutes([route('far', 17.99)], 20, { enforceDistanceTolerance: true })).toHaveLength(0);
 
     process.env.ROUTE_MAX_DISTANCE_DEVIATION_KM = '1';
-    expect(validateAndDeduplicateCandidateRoutes([route('outside', 17.99)], 20)).toEqual([]);
+    expect(validateAndDeduplicateCandidateRoutes([route('outside', 17.99)], 20, { enforceDistanceTolerance: true })).toEqual([]);
   });
 
   it('rejects duplicate candidate identifiers', () => {
@@ -273,7 +284,7 @@ describe('Valhalla routing API generation', () => {
       { latitude: 14.5995, longitude: 120.9842 },
     );
 
-    expect(requests).toHaveLength(6);
+    expect(requests.length).toBeGreaterThanOrEqual(24);
     expect(requests[0].url).toBe('http://localhost:8002/route');
     expect(JSON.parse(String(requests[0].init.body)).costing).toBe('pedestrian');
     expect(JSON.parse(String(requests[0].init.body)).locations[0].radius).toBe(150);
@@ -299,7 +310,7 @@ describe('Valhalla routing API generation', () => {
       { avoidMajorRoads: true, preferCyclingInfrastructure: true, avoidHills: true },
       { latitude: 14.5995, longitude: 120.9842 },
     );
-    expect(requestCount).toBe(6);
+    expect(requestCount).toBeGreaterThanOrEqual(24);
     const firstBody = JSON.parse(String((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body));
     expect(firstBody.costing_options.bicycle).toMatchObject({
       use_hills: 0.2,
@@ -383,7 +394,7 @@ describe('route ranking', () => {
       [preferredButFarther, outOfRange, closest]
     );
 
-    expect(ranked.map((item) => item.id)).toEqual(['closest', 'preferred']);
+    expect(ranked.map((item) => item.id)).toEqual(['closest', 'preferred', 'excluded']);
     expect(ranked[0].distanceKm).toBeCloseTo(9.9);
     expect(ranked[0].absoluteDistanceDeviationKm).toBeCloseTo(0.1);
     expect(ranked[0].percentageDistanceDeviation).toBeCloseTo(1);
@@ -422,7 +433,7 @@ describe('route ranking', () => {
 
     expect(aiRanker).toHaveBeenCalledTimes(1);
     expect(aiRanker.mock.calls[0][3].map(({ id }) => id)).toEqual(['alpha', 'beta']);
-    expect(ranked.map(({ id }) => id)).toEqual(['beta', 'alpha']);
+    expect(ranked.map(({ id }) => id)).toEqual(['alpha', 'beta']);
     expect(ranked.every(({ rankingSource }) => rankingSource === 'ai_assisted')).toBe(true);
   });
 
@@ -436,11 +447,11 @@ describe('route ranking', () => {
       async () => candidateEvaluation(['beta', 'alpha']),
     );
 
-    expect(ranked.map(({ id }) => id)).toEqual(['beta', 'alpha']);
+    expect(ranked.map(({ id }) => id)).toEqual(['alpha', 'beta']);
     expect(ranked.every(({ rankingSource }) => rankingSource === 'ai_assisted')).toBe(true);
   });
 
-  it('lets AI reorder only distance-close candidates, keeping larger deviations distance-first', async () => {
+  it('keeps smaller deviations first even when AI proposes a farther route', async () => {
     delete process.env.AI_ROUTE_RANKING_ENABLED;
     const aiRanker = vi.fn(async (
       _activity: string,
@@ -458,11 +469,11 @@ describe('route ranking', () => {
 
     expect(aiRanker).toHaveBeenCalledTimes(1);
     expect(aiRanker.mock.calls[0][3].map(({ id }) => id)).toEqual(['nearest', 'nearby', 'farther']);
-    expect(ranked.map(({ id }) => id)).toEqual(['nearby', 'nearest', 'farther']);
+    expect(ranked.map(({ id }) => id)).toEqual(['nearest', 'nearby', 'farther']);
     expect(ranked.every(({ rankingSource }) => rankingSource === 'ai_assisted')).toBe(true);
   });
 
-  it('skips AI when explicitly disabled', async () => {
+  it('uses Groq ranking regardless of the legacy ranking toggle', async () => {
     process.env.AI_ROUTE_RANKING_ENABLED = 'false';
     let aiCalled = false;
     const ranked = await rankCandidateRoutes(
@@ -476,9 +487,9 @@ describe('route ranking', () => {
       },
     );
 
-    expect(aiCalled).toBe(false);
-    expect(ranked.map(({ id }) => id)).toEqual(['alpha', 'beta']);
-    expect(ranked.every(({ rankingSource }) => rankingSource === 'deterministic_fallback')).toBe(true);
+    expect(aiCalled).toBe(true);
+    expect(ranked.map(({ id }) => id)).toEqual(['beta', 'alpha']);
+    expect(ranked.every(({ rankingSource }) => rankingSource === 'ai_assisted')).toBe(true);
   });
 
   it('uses deterministic ranking when Groq is unavailable', async () => {
@@ -510,4 +521,150 @@ describe('route ranking', () => {
     expect(ranked.map(({ id }) => id)).toEqual(['alpha', 'beta']);
     expect(ranked.every(({ rankingSource }) => rankingSource === 'deterministic_fallback')).toBe(true);
   });
+});
+
+describe('interactive generation deadlines', () => {
+  it('limits in-flight requests and stops after collecting three distinct routes', async () => {
+    process.env.VALHALLA_BASE_URL = 'http://localhost:8002';
+    const pending: Array<() => void> = [];
+    const fetchMock = vi.fn((_url: unknown, init?: RequestInit) => new Promise<Response>((resolve) => {
+      const body = JSON.parse(String(init?.body));
+      const distance = 4.8 + pending.length * 0.15;
+      pending.push(() => resolve(mockRouteResponse(distance, body.locations[0].lat, body.locations[0].lon)));
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const generated = generateCandidateRoutes('walking', 5, {}, { latitude: 14.5995, longitude: 120.9842 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    pending.forEach((resolve) => resolve());
+    expect((await generated).length).toBe(3);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('relaxes sidewalk and major-road costs after strict candidates miss distance tolerance', async () => {
+    process.env.VALHALLA_BASE_URL = 'http://localhost:8002';
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      const strict = body.costing_options?.pedestrian?.sidewalk_factor === 0.5;
+      return mockRouteResponse(strict ? 7 : 5, body.locations[0].lat, body.locations[0].lon);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const candidates = await generateCandidateRoutes('walking', 5, {
+      preferLoop: true, avoidMajorRoads: true, preferSidewalks: true,
+    }, { latitude: 14.5995, longitude: 120.9842 });
+    const valid = validateAndDeduplicateCandidateRoutes(candidates, 5);
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(12);
+    expect(valid.length).toBeGreaterThan(0);
+    expect(valid.some((candidate) => candidate.generationNote?.includes('relaxed'))).toBe(true);
+  });
+
+  it('retains fast valid candidates when another provider never settles, including its body', async () => {
+    vi.useFakeTimers();
+    process.env.VALHALLA_BASE_URL = 'http://localhost:8002';
+    let calls = 0;
+    vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      if (++calls === 1) return { ok: true, json: () => new Promise(() => {}) } as Response;
+      return mockRouteResponse(5, body.locations[0].lat, body.locations[0].lon);
+    }));
+    const generated = generateCandidateRoutes('walking', 5, {}, { latitude: 14.5995, longitude: 120.9842 });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect((await generated).length).toBeGreaterThan(0);
+  });
+
+  it('falls back to deterministic ranking at 2500ms even if the ranker never settles', async () => {
+    vi.useFakeTimers();
+    delete process.env.AI_ROUTE_RANKING_ENABLED;
+    const ranked = rankCandidateRoutes('walking', 5, {}, [route('close', 5)], () => new Promise(() => {}));
+    await vi.advanceTimersByTimeAsync(2500);
+    expect((await ranked)[0].rankingSource).toBe('deterministic_fallback');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+it('fails promptly without retry floods when the provider never responds', async () => {
+  vi.useFakeTimers();
+  process.env.VALHALLA_BASE_URL = 'http://localhost:8002';
+  const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+  vi.stubGlobal('fetch', fetchMock);
+  const generated = generateCandidateRoutes('walking', 5, {
+    preferLoop: true, avoidMajorRoads: true, preferSidewalks: true,
+  }, { latitude: 14.5995, longitude: 120.9842 });
+  const failed = expect(generated).rejects.toMatchObject({ providerStatus: 'TIMEOUT', statusCode: 504 });
+  await vi.advanceTimersByTimeAsync(6000);
+  await failed;
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('gives a slow but responsive provider enough time to return three options', async () => {
+  vi.useFakeTimers();
+  process.env.VALHALLA_BASE_URL = 'http://localhost:8002';
+  let calls = 0;
+  vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    const distance = 7.2 + (++calls) * 0.15;
+    await new Promise((resolve) => setTimeout(resolve, 4500));
+    return mockRouteResponse(distance, body.locations[0].lat, body.locations[0].lon);
+  }));
+  const generated = generateCandidateRoutes('walking', 7.5, { preferLoop: true },
+    { latitude: 14.5995, longitude: 120.9842 });
+  await vi.advanceTimersByTimeAsync(4500);
+  expect((await generated).length).toBe(3);
+  expect(calls).toBe(3);
+});
+
+it('caps both generation passes at the shared overall deadline', async () => {
+  vi.useFakeTimers();
+  process.env.VALHALLA_BASE_URL = 'http://localhost:8002';
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+  const generated = generateCandidateRoutes('walking', 5, { preferLoop: true },
+    { latitude: 14.5995, longitude: 120.9842 }, { deadlineAt: Date.now() + 4500 });
+  const failed = expect(generated).rejects.toMatchObject({ providerStatus: 'TIMEOUT', statusCode: 504 });
+  await vi.advanceTimersByTimeAsync(4500);
+  await failed;
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+
+it('recovers three distinct routes from a narrow known road corridor', async () => {
+  process.env.VALHALLA_BASE_URL = 'http://localhost:8002';
+  let first = true;
+  vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    const start = body.locations[0];
+    if (first) {
+      first = false;
+      return mockRouteResponse(7.5, start.lat, start.lon);
+    }
+    const waypoint = body.locations[1];
+    const northKm = (waypoint.lat - start.lat) * 111.32;
+    if (body.locations.length === 3 && Math.abs(waypoint.lon - start.lon) < 0.000001 &&
+        northKm > 0.1 && northKm < 1.5) {
+      return mockRouteResponse(northKm * 2, start.lat, start.lon);
+    }
+    return new Response(JSON.stringify({ error_code: 171 }), { status: 400 });
+  }));
+  const candidates = await generateCandidateRoutes('walking', 7.5, { preferLoop: true },
+    { latitude: 14.5995, longitude: 120.9842 });
+  expect(candidates.length).toBeGreaterThanOrEqual(3);
+  expect(candidates.some((route) => route.id.startsWith('network-'))).toBe(true);
+  expect(new Set(candidates.map((route) => JSON.stringify(route.geometry))).size).toBe(candidates.length);
+});
+
+
+it('rejects geometry whose endpoints do not return near the requested start', async () => {
+  process.env.VALHALLA_BASE_URL = 'http://localhost:8002';
+  vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    return mockRouteResponse(5, body.locations[0].lat + 0.02, body.locations[0].lon);
+  }));
+  await expect(generateCandidateRoutes('walking', 5, {},
+    { latitude: 14.5995, longitude: 120.9842 })).rejects.toMatchObject({ providerStatus: 'ENDPOINT_SNAP_FAILED' });
+});
+
+
+it('keeps nearby but distinct road geometries instead of treating them as duplicates', () => {
+  const first = route('first-road', 5, { coordinates: [[120, 14], [120.01, 14], [120.02, 14]] });
+  const second = route('parallel-road', 5, { coordinates: [[120, 14], [120.01, 14.0002], [120.02, 14]] });
+  expect(validateAndDeduplicateCandidateRoutes([first, second], 5)).toHaveLength(2);
 });

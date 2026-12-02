@@ -43,17 +43,34 @@ class ApiConfig {
     String path,
     Future<http.Response> Function(Uri uri) request, {
     Duration timeout = const Duration(seconds: 30),
-  }) async {
+  }) {
+    final deadline = DateTime.now().add(timeout);
+    return _sendWithinBudget(path, request, deadline).timeout(timeout);
+  }
+
+  static Duration _remaining(DateTime deadline) {
+    final remaining = deadline.difference(DateTime.now());
+    if (remaining <= Duration.zero) {
+      throw TimeoutException('API request timed out');
+    }
+    return remaining;
+  }
+
+  static Future<http.Response> _sendWithinBudget(
+    String path,
+    Future<http.Response> Function(Uri uri) request,
+    DateTime deadline,
+  ) async {
     final baseUrl = await _resolveBaseUrl();
     late final http.Response response;
     try {
-      response = await _sendOnce(baseUrl, path, request, timeout);
+      response = await _sendOnce(baseUrl, path, request, _remaining(deadline));
     } on IOException catch (error, stackTrace) {
       return _retryAfterConnectionFailure(
         baseUrl,
         path,
         request,
-        timeout,
+        deadline,
         error,
         stackTrace,
       );
@@ -62,7 +79,7 @@ class ApiConfig {
         baseUrl,
         path,
         request,
-        timeout,
+        deadline,
         error,
         stackTrace,
       );
@@ -71,32 +88,43 @@ class ApiConfig {
         baseUrl,
         path,
         request,
-        timeout,
+        deadline,
         error,
         stackTrace,
       );
     }
     if (!_hasDiscovery || response.statusCode < 502) return response;
 
+    await _forgetFailedBaseUrl(baseUrl);
     final refreshedBaseUrl = await _discover();
     if (refreshedBaseUrl == baseUrl) return response;
-    return _sendOnce(refreshedBaseUrl, path, request, timeout);
+    return _sendOnce(refreshedBaseUrl, path, request, _remaining(deadline));
   }
 
   static Future<http.Response> _retryAfterConnectionFailure(
     String baseUrl,
     String path,
     Future<http.Response> Function(Uri uri) request,
-    Duration timeout,
+    DateTime deadline,
     Object error,
     StackTrace stackTrace,
   ) async {
     if (!_hasDiscovery) Error.throwWithStackTrace(error, stackTrace);
+    await _forgetFailedBaseUrl(baseUrl);
     final refreshedBaseUrl = await _discover();
     if (refreshedBaseUrl == baseUrl) {
       Error.throwWithStackTrace(error, stackTrace);
     }
-    return _sendOnce(refreshedBaseUrl, path, request, timeout);
+    return _sendOnce(refreshedBaseUrl, path, request, _remaining(deadline));
+  }
+
+  static Future<void> _forgetFailedBaseUrl(String failedBaseUrl) async {
+    if (_cachedBaseUrl != failedBaseUrl) return;
+    _cachedBaseUrl = null;
+    final preferences = await SharedPreferences.getInstance();
+    if (preferences.getString(_cachedBaseUrlKey) == failedBaseUrl) {
+      await preferences.remove(_cachedBaseUrlKey);
+    }
   }
 
   static Future<String> _resolveBaseUrl() async {
@@ -118,7 +146,11 @@ class ApiConfig {
       final normalized = normalizeBaseUrl(cached);
       final uri = Uri.parse(normalized);
       if (uri.scheme == 'https' && uri.host.endsWith('.trycloudflare.com')) {
-        _cachedBaseUrl = normalized;
+        if (await _isHealthy(normalized)) {
+          _cachedBaseUrl = normalized;
+          return;
+        }
+        await preferences.remove(_cachedBaseUrlKey);
       } else {
         await preferences.remove(_cachedBaseUrlKey);
       }
@@ -131,11 +163,34 @@ class ApiConfig {
 
   static Future<String> _discover() {
     if (_discoveryInFlight != null) return _discoveryInFlight!;
-    final future = _fetchDiscoveredBaseUrl();
+    final future = _discoverOrLocal();
     _discoveryInFlight = future;
     return future.whenComplete(() {
       _discoveryInFlight = null;
     });
+  }
+
+  static Future<String> _discoverOrLocal() async {
+    try {
+      return await _fetchDiscoveredBaseUrl();
+    } on ApiDiscoveryException {
+      // The platform/configured local origin is usable only if it is healthy.
+      if (await _isHealthy(baseUrl)) return baseUrl;
+      rethrow;
+    }
+  }
+
+  static Future<bool> _isHealthy(String baseUrl) async {
+    try {
+      final response = await http
+          .get(Uri.parse('$baseUrl/health'))
+          .timeout(const Duration(seconds: 3));
+      final dynamic body =
+          response.statusCode == 200 ? jsonDecode(response.body) : null;
+      return body is Map && body['success'] == true;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<String> _fetchDiscoveredBaseUrl() async {

@@ -58,12 +58,77 @@ void main() {
     await tap(tester, 'Generate Routes');
     final error = find.text(
         'Location services are turned off on your device. Please enable GPS in your device settings.');
-    expect(error, findsOneWidget);
-    expect(tester.getRect(error).bottom,
+    expect(error, findsNWidgets(2));
+    expect(tester.getRect(error.first).bottom,
         lessThan(tester.getRect(find.byType(ElevatedButton)).top));
     expect(tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
         isNotNull);
     expect(tester.takeException(), isNull);
+  });
+  testWidgets('route request timeout clears loading and Retry can recover',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    const gps = MethodChannel('flutter.baseflow.com/geolocator');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        gps,
+        (call) async => switch (call.method) {
+              'isLocationServiceEnabled' => true,
+              'checkPermission' => 2,
+              'getCurrentPosition' => {
+                  'latitude': 0.0,
+                  'longitude': 0.0,
+                  'timestamp': 1700000000000,
+                  'accuracy': 5.0,
+                  'altitude': 0.0,
+                  'heading': 0.0,
+                  'speed': 0.0,
+                  'speed_accuracy': 0.0,
+                },
+              _ => null,
+            });
+    addTearDown(() => tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(gps, null));
+    var calls = 0;
+    final stalled = Completer<http.Response>();
+    await http.runWithClient(() async {
+      await mount(tester);
+      await tester.ensureVisible(find.text('Generate Routes'));
+      await tester.tap(find.text('Generate Routes'));
+      for (var i = 0; i < 20 && calls == 0; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(calls, 1);
+      expect(
+          tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
+          isNull);
+      await tester.pump(const Duration(seconds: 21));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('took too long'), findsNWidgets(2));
+      expect(
+          tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
+          isNotNull);
+      await tester.tap(find.text('Retry'));
+      for (var i = 0; i < 20 && calls < 2; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+      expect(find.textContaining('Try another distance'), findsWidgets);
+      expect(
+          tester.widget<ElevatedButton>(find.byType(ElevatedButton)).onPressed,
+          isNotNull);
+      stalled.complete(http.Response('{"success":true,"routes":[]}', 200));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    },
+        () => MockClient((request) {
+              calls++;
+              return calls == 1
+                  ? stalled.future
+                  : Future.value(http.Response(
+                      '{"success":false,"message":"Try another distance"}',
+                      404));
+            }));
   });
   for (final activity in ['walking', 'jogging', 'running', 'cycling']) {
     testWidgets(

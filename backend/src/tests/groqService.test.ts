@@ -123,7 +123,7 @@ describe('Groq route ranking', () => {
     });
   });
 
-  it('retries a transient provider failure only once', async () => {
+  it('does not retry interactive ranking after a transient provider failure', async () => {
     process.env.GROQ_API_KEY = 'test-groq-key';
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response('{}', { status: 503 }))
@@ -140,13 +140,10 @@ describe('Groq route ranking', () => {
       }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await evaluateRouteCandidates('running', 5, {}, [
+    await expect(evaluateRouteCandidates('running', 5, {}, [
       { id: 'route-a', distanceKm: 5, absoluteDeviationKm: 0, isLoop: true },
-    ]);
-
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(result.rankedRouteIds).toEqual(['route-a']);
-    expect(getGroqUsageMetrics().retries).toBeGreaterThan(0);
+    ])).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('explains unattainable target distances using only measured candidate distances', async () => {

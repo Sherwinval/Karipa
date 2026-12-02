@@ -1,5 +1,6 @@
 import jwt from 'jsonwebtoken';
-export function requireAuth(req, res, next) {
+import { prisma } from '../lib/prisma.js';
+export async function requireAuth(req, res, next) {
     const header = req.header('authorization');
     const token = header?.startsWith('Bearer ') ? header.slice(7) : undefined;
     if (!token || !process.env.JWT_SECRET) {
@@ -12,6 +13,9 @@ export function requireAuth(req, res, next) {
             throw new Error('Invalid token subject');
         }
         req.userId = BigInt(payload.sub);
+        const user = await prisma.user.findUnique({ where: { id: req.userId }, select: { sessionVersion: true } });
+        if (!user || (payload.sessionVersion ?? 0) !== user.sessionVersion)
+            throw new Error('Revoked session');
         next();
     }
     catch {

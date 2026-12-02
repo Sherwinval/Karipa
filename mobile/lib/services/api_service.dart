@@ -103,7 +103,7 @@ class ApiService {
             },
           }),
         ),
-        timeout: const Duration(seconds: 30),
+        timeout: const Duration(seconds: 20),
       );
     } on http.ClientException {
       throw Exception(

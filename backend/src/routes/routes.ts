@@ -1,3 +1,4 @@
+import { withinDeadline } from '../services/deadline.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
@@ -6,12 +7,12 @@ import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import {
   generateCandidateRoutes,
   getMaximumDistanceDeviationKm,
+  validateAndDeduplicateCandidateRoutes,
   RoutingServiceError,
   type RoutePreferences,
 } from '../services/routingService.js';
 import { rankCandidateRoutes } from '../services/routeRankingService.js';
 import {
-  explainUnavailableDistance,
   interpretRoutePreferences,
   isGroqEnabled,
 } from '../services/groqService.js';
@@ -41,6 +42,13 @@ const generateSchema = z.object({
 
 // Generate and rank routes (can be accessed by authenticated user or guest)
 routeRouter.post('/generate', async (req, res) => {
+  const startedAt = Date.now();
+  let stageStartedAt = startedAt;
+  const logStage = (stage: string) => {
+    const now = Date.now();
+    console.info(JSON.stringify({ event: 'route_generation', stage, durationMs: now - stageStartedAt, totalMs: now - startedAt }));
+    stageStartedAt = now;
+  };
   const parsed = generateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
@@ -64,7 +72,7 @@ routeRouter.post('/generate', async (req, res) => {
     let notesInterpreted = false;
     if (additionalNotes && isGroqEnabled()) {
       try {
-        const interpretation = await interpretRoutePreferences(additionalNotes);
+        const interpretation = await withinDeadline(interpretRoutePreferences(additionalNotes), 1500);
         const interpretedPreferences = interpretation.constraints;
         for (const key of [
           'avoidMajorRoads',
@@ -97,50 +105,38 @@ routeRouter.post('/generate', async (req, res) => {
       );
     }
 
-    // Valhalla is the authority for route geometry, access, and distance.
+    logStage('preference_parsing');
+
+    // Routing providers are the authority for geometry, access, and distance.
     const candidates = await generateCandidateRoutes(
       activity,
       targetDistanceKm,
       effectivePreferences,
-      startLocation
+      startLocation,
+      { deadlineAt: startedAt + 12000 },
     );
+    logStage('candidate_generation');
 
-    const maximumDistanceDeviationKm = getMaximumDistanceDeviationKm();
+    const maximumDistanceDeviationKm = getMaximumDistanceDeviationKm(targetDistanceKm);
+    const validCandidates = validateAndDeduplicateCandidateRoutes(candidates, targetDistanceKm);
+    logStage('validation');
     const rankedRoutes = await rankCandidateRoutes(
       activity,
       targetDistanceKm,
       effectivePreferences,
-      candidates
+      validCandidates
     );
 
+    logStage('ranking');
     if (rankedRoutes.length === 0) {
-      let explanation: string | undefined;
-      let suggestions: string[] = [];
-      if (candidates.length > 0 && isGroqEnabled()) {
-        try {
-          const insight = await explainUnavailableDistance(
-            activity,
-            targetDistanceKm,
-            maximumDistanceDeviationKm,
-            candidates.map((candidate) => candidate.distanceKm),
-          );
-          explanation = insight.explanation;
-          suggestions = insight.suggestions;
-        } catch (error) {
-          const errorCode = typeof error === 'object' && error !== null && 'code' in error
-            ? String(error.code)
-            : 'DISTANCE_EXPLANATION_FAILED';
-          console.warn(`Groq distance explanation unavailable (${errorCode}); using deterministic guidance`);
-        }
-      }
+      const suggestions = ['Try a nearby distance or disable the loop preference.'];
       res.status(404).json({
         success: false,
-        message: explanation ??
-          `No valid route was found within ${maximumDistanceDeviationKm} km of your ${targetDistanceKm} km target. Try a nearby distance or change the loop preference.`,
+        message:
+          'No routable geometry is available near this starting point. Try a nearby starting location.',
         suggestions,
         preferencesNotInterpreted: Boolean(additionalNotes) && !notesInterpreted,
         unsupportedPreferences,
-        provider: 'valhalla',
       });
       return;
     }
@@ -152,20 +148,28 @@ routeRouter.post('/generate', async (req, res) => {
         activity,
         targetDistanceKm,
         maximumDistanceDeviationKm,
-        closeCandidateAvailable: true,
+        fallbackDistanceDeviationKm: getMaximumDistanceDeviationKm(targetDistanceKm, true),
+        closeCandidateAvailable: rankedRoutes.some((route) => route.absoluteDistanceDeviationKm <= maximumDistanceDeviationKm),
+        fallbackNotes: [...new Set(rankedRoutes.flatMap((route) => route.generationNote ? [route.generationNote] : []))],
+        distanceInsight: rankedRoutes[0].distanceInsight,
+        limitedDiversity: rankedRoutes.length < 3,
         rankingSource: rankedRoutes[0].rankingSource,
+        providers: [...new Set(rankedRoutes.map((route) => route.provider ?? 'valhalla'))],
         notesInterpreted,
         unsupportedPreferences,
         startLocation,
       },
     });
   } catch (error: unknown) {
+    logStage('failed');
     if (error instanceof RoutingServiceError) {
       console.error(`Route generation failed (${error.providerStatus ?? error.statusCode})`);
       res.status(error.statusCode).json({
         success: false,
         message: error.message,
-        provider: 'valhalla',
+        code: error.providerStatus,
+        retryable: error.statusCode === 429 || error.statusCode >= 500,
+        provider: error.provider,
       });
       return;
     }
@@ -173,7 +177,6 @@ routeRouter.post('/generate', async (req, res) => {
     res.status(500).json({
       success: false,
       message: 'Route generation failed unexpectedly. Please retry.',
-      provider: 'valhalla',
     });
   }
 });
@@ -182,7 +185,7 @@ for (const endpoint of ['/evaluate', '/recommend']) {
   routeRouter.post(endpoint, (_req, res) => {
     res.status(410).json({
       success: false,
-      message: 'Client-supplied route geometry is no longer accepted. Use POST /api/routes/generate to route and rank candidates through Valhalla.',
+      message: 'Client-supplied route geometry is no longer accepted. Use POST /api/routes/generate to route and rank candidates through the configured provider.',
       code: 'VALHALLA_GENERATION_REQUIRED',
     });
   });

@@ -1,3 +1,5 @@
+import { selectAccurateRoutes } from './routeAccuracy.js';
+import { withinDeadline } from './deadline.js';
 import {
   validateAndDeduplicateCandidateRoutes,
   type CandidateRoute,
@@ -21,6 +23,7 @@ export interface RankedRoute extends CandidateRoute {
   reasoning: string;
   absoluteDistanceDeviationKm: number;
   percentageDistanceDeviation: number;
+  distanceInsight?: string;
   rankingSource: 'ai_assisted' | 'deterministic_fallback';
 }
 
@@ -79,10 +82,10 @@ export async function rankCandidateRoutes(
   aiRanker: RouteCandidateRanker = evaluateRouteCandidates,
 ): Promise<RankedRoute[]> {
   if (!Number.isFinite(targetDistanceKm) || targetDistanceKm <= 0) return [];
-  const validatedRoutes = validateAndDeduplicateCandidateRoutes(routes, targetDistanceKm);
+  const validatedRoutes = selectAccurateRoutes(validateAndDeduplicateCandidateRoutes(routes, targetDistanceKm), targetDistanceKm);
   if (validatedRoutes.length === 0) return [];
 
-  const scored: ScoredRoute[] = validatedRoutes.map((route) => {
+  let scored: ScoredRoute[] = validatedRoutes.map((route) => {
     const distanceDeltaKm = Math.abs(route.distanceKm - targetDistanceKm);
     const distanceScore = Math.max(0, 100 - (distanceDeltaKm / targetDistanceKm) * 100);
     const preferencesScore = preferenceScore(route, preferences, activity.toLowerCase());
@@ -91,33 +94,39 @@ export async function rankCandidateRoutes(
       route,
       distanceDeltaKm,
       preferenceScore: preferencesScore,
-      score: Number(distanceScore.toFixed(1)),
+      score: Number(Math.max(0, distanceScore - (route.features.isLoop ? Math.min(50, (route.features.backtrackingRatio ?? 0) * 100) : 0)).toFixed(1)),
     };
   });
 
+  scored.sort((a, b) => a.distanceDeltaKm - b.distanceDeltaKm ||
+    b.preferenceScore - a.preferenceScore || a.route.id.localeCompare(b.route.id));
+  scored = scored.slice(0, 5);
+
   let aiOrder: Map<string, number> | undefined;
   let aiReasons: Map<string, string> | undefined;
-  let distanceInsight: string | undefined;
-  if (
-    process.env.AI_ROUTE_RANKING_ENABLED?.trim().toLowerCase() !== 'false' &&
-    (aiRanker !== evaluateRouteCandidates || isGroqEnabled())
-  ) {
+  const nearest = scored[0];
+  let distanceInsight = `Closest available option: ${nearest.route.distanceKm.toFixed(2)} km, ${nearest.distanceDeltaKm.toFixed(2)} km from your ${targetDistanceKm} km target.`;
+  if (aiRanker !== evaluateRouteCandidates || isGroqEnabled()) {
     try {
       const candidates = scored.map(({ route, distanceDeltaKm }) => ({
         id: route.id,
         distanceKm: route.distanceKm,
         absoluteDeviationKm: distanceDeltaKm,
         isLoop: route.features.isLoop,
+        generationNote: route.generationNote,
+        calibrated: route.features.calibrated,
+        distanceMethod: route.features.distanceMethod,
+        backtrackingRatio: route.features.backtrackingRatio,
         majorRoadRatio: route.features.majorRoadRatio,
         sidewalkRatio: route.features.sidewalkRatio,
         cyclingLaneRatio: route.features.cyclingLaneRatio,
       }));
-      const evaluation = await aiRanker(
+      const evaluation = await withinDeadline(aiRanker(
         activity,
         targetDistanceKm,
         preferences,
         candidates,
-      );
+      ), 2500);
       const validIds = new Set(candidates.map(({ id }) => id));
       const returnedIds = new Set(evaluation.rankedRouteIds);
       if (
@@ -145,24 +154,16 @@ export async function rankCandidateRoutes(
     }
   }
 
-  scored.sort((a, b) =>
-    a.distanceDeltaKm - b.distanceDeltaKm ||
-    b.preferenceScore - a.preferenceScore ||
-    a.route.id.localeCompare(b.route.id)
-  );
   if (aiOrder && scored.length > 1) {
-    const nearestDeviation = scored[0].distanceDeltaKm;
-    const tieGroup = scored.filter((item) => item.distanceDeltaKm <= nearestDeviation + 0.05);
-    const tieIds = new Set(tieGroup.map((item) => item.route.id));
-    const aiRankedTieGroup = tieGroup.sort(
-      (a, b) => aiOrder!.get(a.route.id)! - aiOrder!.get(b.route.id)!,
-    );
-    const remaining = scored.filter((item) => !tieIds.has(item.route.id));
-    scored.splice(0, scored.length, ...aiRankedTieGroup, ...remaining);
+    scored.sort((a, b) => {
+      const difference = a.distanceDeltaKm - b.distanceDeltaKm;
+      return Math.abs(difference) > 1e-6 ? difference : aiOrder!.get(a.route.id)! - aiOrder!.get(b.route.id)!;
+    });
   }
 
-  return scored.map((item, index) => {
+  return scored.slice(0, 5).map((item, index) => {
     const reasons: string[] = [`${item.route.distanceKm.toFixed(2)} km; ${item.distanceDeltaKm.toFixed(2)} km from target`];
+    if (item.distanceDeltaKm === nearest.distanceDeltaKm) reasons.push(`Closest to your ${targetDistanceKm} km target`);
     if (preferences.preferLoop && item.route.features.isLoop) reasons.push('Preferred loop route');
     if (preferences.avoidMajorRoads && item.route.features.majorRoadRatio !== undefined) {
       if (item.route.features.majorRoadRatio < 0.15) reasons.push('Low major-road exposure');
@@ -174,6 +175,7 @@ export async function rankCandidateRoutes(
       item.route.features.cyclingLaneRatio >= 0.5) {
       reasons.push('Cycling infrastructure available');
     }
+    if (item.route.generationNote) reasons.push(item.route.generationNote);
     if (aiReasons?.has(item.route.id)) reasons.push(aiReasons.get(item.route.id)!);
     if (index === 0 && distanceInsight) reasons.push(distanceInsight);
 
@@ -194,6 +196,7 @@ export async function rankCandidateRoutes(
       reasoning: reasons.join(' • '),
       absoluteDistanceDeviationKm: Number(item.distanceDeltaKm.toFixed(2)),
       percentageDistanceDeviation: Number(((item.distanceDeltaKm / targetDistanceKm) * 100).toFixed(1)),
+      distanceInsight,
       rankingSource: aiOrder ? 'ai_assisted' : 'deterministic_fallback',
     };
   });

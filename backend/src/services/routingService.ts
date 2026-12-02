@@ -1,3 +1,13 @@
+import { generateOsrmCandidateRoutes } from './osrmService.js';
+import { preferredAccuracyKm, selectAccurateRoutes } from './routeAccuracy.js';
+import { getRoutingConfig } from '../config/routing.js';
+import { generateOrsCandidateRoutes } from './openRouteService.js';
+import { RoutingServiceError } from './routingErrors.js';
+import { checkRoutingRateLimit, recordRoutingRateLimit } from './routingRateLimit.js';
+import { haversineDistanceKm, isValidGeometry, geometryDistanceKm, geometryFingerprint } from './routingGeometry.js';
+import { withinDeadline } from './deadline.js';
+import { isGroqEnabled, suggestCandidateAdjustments } from './groqService.js';
+
 export interface StartLocation {
   latitude: number;
   longitude: number;
@@ -15,6 +25,8 @@ export interface CandidateRoute {
   id: string;
   name: string;
   activityType: string;
+  provider?: 'ors' | 'valhalla' | 'osrm';
+  generationNote?: string;
   distanceKm: number;
   distanceMeters: number;
   durationSeconds: number;
@@ -24,6 +36,10 @@ export interface CandidateRoute {
   };
   features: {
     distanceDeltaKm: number;
+    backtrackingRatio?: number;
+    calibrated?: boolean;
+    distanceMethod?: 'provider' | 'trimmed_geometry';
+    durationEstimated?: boolean;
     isLoop: boolean;
     sidewalkRatio?: number;
     majorRoadRatio?: number;
@@ -33,95 +49,37 @@ export interface CandidateRoute {
   };
 }
 
-const CANDIDATE_SCALES = [0.75, 1, 1.25];
-const APPROVED_ADJUSTMENT_SCALES = new Set([0.5, 0.9, 1.1, 1.5]);
-const DEFAULT_MAX_DISTANCE_DEVIATION_KM = 0.5;
-const MAX_GEOMETRY_GAP_KM = 5;
+const CANDIDATE_SCALES = [0.85, 1, 1.15];
+const APPROVED_ADJUSTMENT_SCALES = new Set([0.5, 0.75, 0.9, 1.1, 1.25, 1.5]);
+const VALHALLA_CONCURRENCY = 3;
+const VALHALLA_REQUEST_TIMEOUT_MS = 6000;
+const MAX_REQUESTS_PER_PASS = 24;
 const MAX_SUMMARY_GEOMETRY_DRIFT_RATIO = 0.15;
 
 export interface CandidateGenerationOptions {
   additionalScales?: number[];
   onlyAdditionalScales?: boolean;
+  deadlineAt?: number;
+  relaxedPass?: boolean;
+  bearings?: number[];
+  passId?: string;
+  generationNote?: string;
+  networkWaypoints?: [number, number][];
 }
 
-export class RoutingServiceError extends Error {
-  constructor(
-    message: string,
-    readonly statusCode: number,
-    readonly providerStatus?: string,
-  ) {
-    super(message);
-    this.name = 'RoutingServiceError';
-  }
-}
+export { RoutingServiceError } from './routingErrors.js';
 
-export function getMaximumDistanceDeviationKm(): number {
+export function getMaximumDistanceDeviationKm(targetDistanceKm = 0, relaxed = false): number {
   const configuredValue = process.env.ROUTE_MAX_DISTANCE_DEVIATION_KM?.trim();
-  if (!configuredValue) return DEFAULT_MAX_DISTANCE_DEVIATION_KM;
+  if (!configuredValue) {
+    return relaxed ? Math.max(1.5, targetDistanceKm * 0.30) : preferredAccuracyKm(targetDistanceKm || 7.5);
+  }
 
   const maximumDeviationKm = Number(configuredValue);
   if (!Number.isFinite(maximumDeviationKm) || maximumDeviationKm <= 0) {
     throw new Error('ROUTE_MAX_DISTANCE_DEVIATION_KM must be a positive number');
   }
-  return maximumDeviationKm;
-}
-
-function haversineDistanceKm([lon1, lat1]: [number, number], [lon2, lat2]: [number, number]): number {
-  const toRadians = Math.PI / 180;
-  const deltaLat = (lat2 - lat1) * toRadians;
-  const deltaLon = (lon2 - lon1) * toRadians;
-  const a = Math.sin(deltaLat / 2) ** 2 +
-    Math.cos(lat1 * toRadians) * Math.cos(lat2 * toRadians) * Math.sin(deltaLon / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-function isValidGeometry(coordinates: unknown): coordinates is [number, number][] {
-  if (!Array.isArray(coordinates) || coordinates.length < 2) return false;
-
-  let hasMovement = false;
-  let previous: [number, number] | undefined;
-  for (const point of coordinates) {
-    if (
-      !Array.isArray(point) ||
-      point.length < 2 ||
-      typeof point[0] !== 'number' ||
-      typeof point[1] !== 'number' ||
-      !Number.isFinite(point[0]) ||
-      !Number.isFinite(point[1]) ||
-      point[0] < -180 ||
-      point[0] > 180 ||
-      point[1] < -90 ||
-      point[1] > 90
-    ) {
-      return false;
-    }
-
-    const coordinate: [number, number] = [point[0], point[1]];
-    if (previous) {
-      const segmentDistanceKm = haversineDistanceKm(previous, coordinate);
-      if (segmentDistanceKm === 0 || segmentDistanceKm > MAX_GEOMETRY_GAP_KM) return false;
-      hasMovement = true;
-    }
-    previous = coordinate;
-  }
-  return hasMovement;
-}
-
-function geometryDistanceKm(coordinates: [number, number][]): number {
-  return coordinates.slice(1).reduce(
-    (total, point, index) => total + haversineDistanceKm(coordinates[index], point),
-    0,
-  );
-}
-
-function geometryFingerprint(coordinates: [number, number][]): string {
-  const samples = Array.from({ length: Math.min(12, coordinates.length) }, (_, index) => {
-    const coordinateIndex = Math.round(index * (coordinates.length - 1) / (Math.min(12, coordinates.length) - 1));
-    const [longitude, latitude] = coordinates[coordinateIndex];
-    return `${longitude.toFixed(3)},${latitude.toFixed(3)}`;
-  });
-  const reversed = [...samples].reverse();
-  return samples.join(';') < reversed.join(';') ? samples.join(';') : reversed.join(';');
+  return relaxed ? maximumDeviationKm : Math.min(maximumDeviationKm, preferredAccuracyKm(targetDistanceKm || 7.5));
 }
 
 /**
@@ -135,7 +93,7 @@ export function validateAndDeduplicateCandidateRoutes(
 ): CandidateRoute[] {
   if (!Number.isFinite(targetDistanceKm) || targetDistanceKm <= 0) return [];
 
-  const maximumDistanceDeviationKm = getMaximumDistanceDeviationKm();
+  const maximumDistanceDeviationKm = getMaximumDistanceDeviationKm(targetDistanceKm);
   const seenGeometries = new Set<string>();
   const seenIds = new Set<string>();
   const validRoutes: CandidateRoute[] = [];
@@ -162,9 +120,9 @@ export function validateAndDeduplicateCandidateRoutes(
     const distanceKm = distanceMeters / 1000;
     const distanceDeltaKm = Math.abs(distanceKm - targetDistanceKm);
     if (
-      options.enforceDistanceTolerance !== false &&
+      options.enforceDistanceTolerance === true &&
       maximumDistanceDeviationKm !== undefined &&
-      distanceDeltaKm > maximumDistanceDeviationKm
+      distanceDeltaKm > maximumDistanceDeviationKm + 1e-9
     ) continue;
 
     const fingerprint = geometryFingerprint(route.geometry.coordinates);
@@ -309,6 +267,7 @@ async function callValhalla(
   activity: string,
   coordinates: [number, number][], // [lat, lon] pairs
   preferences: RoutePreferences,
+  timeoutMs: number,
 ): Promise<{ distanceMeters: number; durationSeconds: number; coordinates: [number, number][] } | null> {
   const baseUrl = process.env.VALHALLA_BASE_URL?.trim();
   if (!baseUrl) {
@@ -319,6 +278,7 @@ async function callValhalla(
     );
   }
 
+  checkRoutingRateLimit('valhalla', baseUrl);
   const costing = valhallaCosting(activity);
 
   // First and last locations are "break" (stop/leg boundary);
@@ -357,7 +317,7 @@ async function callValhalla(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
     });
   } catch (error) {
     if (
@@ -365,7 +325,7 @@ async function callValhalla(
       (error.name === 'AbortError' || error.name === 'TimeoutError')
     ) {
       throw new RoutingServiceError(
-        'Valhalla routing service timed out. Retry route planning.',
+        'The routing server is taking too long to respond. Please try again shortly.',
         504,
         'TIMEOUT',
       );
@@ -375,6 +335,11 @@ async function callValhalla(
       503,
       'NETWORK_ERROR',
     );
+  }
+
+  if (response.status === 429) {
+    recordRoutingRateLimit('valhalla', baseUrl, response.headers.get('retry-after'));
+    throw new RoutingServiceError('The routing provider is busy. Please try again shortly.', 429, 'RATE_LIMITED', 'valhalla');
   }
 
   let rawPayload: unknown;
@@ -446,7 +411,10 @@ async function callValhalla(
     if (!leg.shape) continue;
     const legCoords = decodeValhallaPolyline(leg.shape);
     if (allCoordinates.length > 0 && legCoords.length > 0) {
-      // Skip first point of subsequent legs to avoid duplicate junction points
+      if (haversineDistanceKm(allCoordinates[allCoordinates.length - 1], legCoords[0]) > 0.02) {
+        throw new RoutingServiceError('Valhalla returned disconnected route legs.', 502, 'INVALID_GEOMETRY');
+      }
+      // Skip the shared junction after checking leg continuity.
       allCoordinates = allCoordinates.concat(legCoords.slice(1));
     } else {
       allCoordinates = allCoordinates.concat(legCoords);
@@ -488,11 +456,8 @@ async function callValhalla(
   }
   const start = coordinates[0];
   if (
-    haversineDistanceKm(start, [allCoordinates[0][1], allCoordinates[0][0]]) > 0.5 ||
-    haversineDistanceKm(start, [
-      allCoordinates[allCoordinates.length - 1][1],
-      allCoordinates[allCoordinates.length - 1][0],
-    ]) > 0.5
+    haversineDistanceKm([start[1], start[0]], allCoordinates[0]) > 0.5 ||
+    haversineDistanceKm([start[1], start[0]], allCoordinates[allCoordinates.length - 1]) > 0.5
   ) {
     throw new RoutingServiceError(
       'Valhalla could not snap both route endpoints near the requested start location.',
@@ -508,55 +473,86 @@ async function callValhalla(
   };
 }
 
-export async function generateCandidateRoutes(
+function isProviderUnavailable(error: unknown): boolean {
+  return error instanceof RoutingServiceError && (
+    ['TIMEOUT', 'NETWORK_ERROR', 'MISSING_CONFIGURATION'].includes(error.providerStatus ?? '') ||
+    error.statusCode === 429 || error.statusCode === 503
+  );
+}
+
+async function generateCandidatePass(
   activity: string,
   targetDistanceKm: number,
   preferences: RoutePreferences,
   startLocation: StartLocation,
   options: CandidateGenerationOptions = {},
 ): Promise<CandidateRoute[]> {
+  const deadlineAt = Math.min(options.deadlineAt ?? Infinity, Date.now() + VALHALLA_REQUEST_TIMEOUT_MS);
+  if (deadlineAt <= Date.now()) return [];
+  const startedAt = Date.now();
   const start: [number, number] = [startLocation.latitude, startLocation.longitude];
   const additionalScales = [...new Set(
     (options.additionalScales ?? [])
       .filter((scale) => APPROVED_ADJUSTMENT_SCALES.has(scale)),
-  )].slice(0, 2);
+  )].slice(0, 6);
   const constructionScales = options.onlyAdditionalScales
     ? additionalScales
     : [...CANDIDATE_SCALES, ...additionalScales];
-  const candidateConfigs = constructionScales.flatMap((scale) => {
-    const constructionDistanceKm = targetDistanceKm * scale;
-    const loopRadiusKm = Math.max(0.1, constructionDistanceKm / (2 * Math.PI));
-    const outAndBackRadiusKm = Math.max(0.15, (constructionDistanceKm / 2) * 0.9);
-    const bearings = [30, 120, 210, 300];
-    const loopPoints = bearings.map((bearing) => destinationPoint(...start, loopRadiusKm, bearing));
-    const outAndBackPoint = destinationPoint(...start, outAndBackRadiusKm, 45);
+  const candidateConfigs = options.networkWaypoints
+    ? options.networkWaypoints.map((point) => ({
+      name: 'Valhalla Generated out-and-back alternative',
+      coords: [start, point, start], isLoop: false,
+    }))
+    : constructionScales.flatMap((scale) => {
+      const constructionDistanceKm = targetDistanceKm * scale;
+      const loopRadiusKm = Math.max(0.1, constructionDistanceKm / 3.5);
+      const outAndBackRadiusKm = Math.max(0.15, (constructionDistanceKm / 2) * 0.9);
+      return (options.bearings ?? [0, 90, 180, 270]).flatMap((bearing) => {
+        const loopPoints = [-45, 0, 45].map((offset) =>
+          destinationPoint(...start, loopRadiusKm, bearing + offset));
+        const outAndBackPoint = destinationPoint(...start, outAndBackRadiusKm, bearing);
+        const shapes = [
+          { name: 'loop', coords: [start, ...loopPoints, start], isLoop: true },
+          ...(!preferences.preferLoop ? [{ name: 'out-and-back', coords: [start, outAndBackPoint, start], isLoop: false }] : []),
+        ];
+        return shapes.map((candidate) => ({ ...candidate,
+          name: `Valhalla Generated ${candidate.name} (${scale}x, ${bearing} degrees)`,
+        }));
+      });
+    });
 
-    return [
-      { name: 'Generated loop', coords: [start, ...loopPoints, start], isLoop: true },
-      { name: 'Generated out-and-back', coords: [start, outAndBackPoint, start], isLoop: false },
-    ].map((candidate) => ({
-      ...candidate,
-      name: `Valhalla ${candidate.name} (${scale}x)`,
-    }));
-  });
-
-  const results = await Promise.allSettled(
-    candidateConfigs.map(async (config) => ({
+  type Config = typeof candidateConfigs[number];
+  type ProviderRoute = Awaited<ReturnType<typeof callValhalla>>;
+  const successfulResults: { config: Config; route: ProviderRoute }[] = [];
+  const failures: PromiseRejectedResult[] = [];
+  for (let offset = 0; offset < Math.min(candidateConfigs.length, MAX_REQUESTS_PER_PASS); offset += VALHALLA_CONCURRENCY) {
+    const remainingMs = deadlineAt - Date.now();
+    if (remainingMs <= 0) break;
+    const batch = candidateConfigs.slice(offset, offset + VALHALLA_CONCURRENCY);
+    const results = await Promise.allSettled(batch.map(async (config) => ({
       config,
-      route: await callValhalla(activity, config.coords, preferences),
-    })),
-  );
-  const successfulResults = results.flatMap((result) =>
-    result.status === 'fulfilled' && result.value.route ? [result.value] : [],
-  );
-  const failures = results.filter(
-    (result): result is PromiseRejectedResult => result.status === 'rejected',
-  );
+      route: await withinDeadline(callValhalla(activity, config.coords, preferences, remainingMs), remainingMs)
+        .catch((error) => {
+          if (error instanceof Error && error.name === 'TimeoutError') {
+            throw new RoutingServiceError('The routing server is taking too long to respond. Please try again shortly.', 504, 'TIMEOUT');
+          }
+          throw error;
+        }),
+    })));
+    for (const result of results) {
+      if (result.status === 'fulfilled' && result.value.route) successfulResults.push(result.value);
+      else if (result.status === 'rejected') failures.push(result);
+    }
+    const geometries = new Set(successfulResults.flatMap(({ route }) =>
+      route ? [geometryFingerprint(route.coordinates)] : []));
+    // Stop once there are enough options. Do not queue every compass/scale
+    // combination on a shared public server while the user waits.
+    if (geometries.size >= 3) break;
+    if (successfulResults.length === 0 && results.every((result) =>
+      result.status === 'rejected' && isProviderUnavailable(result.reason))) break;
+  }
   if (successfulResults.length > 0 && failures.length > 0) {
     console.warn(`Valhalla returned ${successfulResults.length} candidates; ${failures.length} candidate requests failed.`);
-  }
-  if (successfulResults.length === 0 && failures.length > 0) {
-    throw failures[0].reason;
   }
 
   const candidates: CandidateRoute[] = [];
@@ -567,9 +563,11 @@ export async function generateCandidateRoutes(
       const durationSeconds = Math.round(route.durationSeconds);
 
       candidates.push({
-        id: `route-${candidates.length + 1}`,
+        id: `${options.passId ?? "primary"}-${candidates.length + 1}`,
+        generationNote: options.generationNote,
         name: config.name,
         activityType: activity,
+        provider: 'valhalla',
         distanceKm,
         distanceMeters,
         durationSeconds,
@@ -586,7 +584,149 @@ export async function generateCandidateRoutes(
     }
   }
 
-  return validateAndDeduplicateCandidateRoutes(candidates, targetDistanceKm, {
+  const validated = validateAndDeduplicateCandidateRoutes(candidates, targetDistanceKm, {
     enforceDistanceTolerance: false,
   });
+  console.info(JSON.stringify({ event: 'valhalla_candidates', pass: options.relaxedPass ? 'relaxed' : 'primary', durationMs: Date.now() - startedAt, successful: validated.length, failed: failures.length }));
+  if (validated.length === 0 && failures.length > 0) throw failures[0].reason;
+  return validated;
+}
+
+/** Progressively broaden construction and preferences, retaining every usable geometry. */
+async function generateValhallaCandidateRoutes(
+  activity: string,
+  targetDistanceKm: number,
+  preferences: RoutePreferences,
+  startLocation: StartLocation,
+  options: CandidateGenerationOptions = {},
+): Promise<CandidateRoute[]> {
+  const deadlineAt = options.deadlineAt ?? Date.now() + 12000;
+  let pool: CandidateRoute[] = [];
+  let lastError: unknown;
+  const run = async (prefs: RoutePreferences, pass: CandidateGenerationOptions) => {
+    if (Date.now() >= deadlineAt) return;
+    try {
+      const candidates = await generateCandidatePass(activity, targetDistanceKm, prefs, startLocation,
+        { ...options, ...pass, deadlineAt });
+      pool = validateAndDeduplicateCandidateRoutes([...pool, ...candidates], targetDistanceKm);
+    } catch (error) {
+      lastError = error;
+      // Changing waypoints or preferences cannot repair an unreachable server.
+      if (pool.length === 0 && isProviderUnavailable(error)) throw error;
+    }
+  };
+  await run(preferences, { passId: 'primary' });
+  if (pool.length < 3) {
+    let scales = [0.75, 0.9, 1.1, 1.25];
+    let adjustmentNote: string | undefined;
+    if (isGroqEnabled() && deadlineAt - Date.now() > 1500) {
+      try {
+        const adjustment = await withinDeadline(suggestCandidateAdjustments(activity, targetDistanceKm,
+          getMaximumDistanceDeviationKm(targetDistanceKm), pool.map((route) => route.distanceKm)), 1200);
+        scales = [...new Set([...scales, ...adjustment.additionalScales])];
+        adjustmentNote = `Construction scales adjusted using measured distances. ${adjustment.explanation}`;
+      } catch { /* Routing proceeds with bounded deterministic scales. */ }
+    }
+    await run(preferences, { passId: 'adjusted', onlyAdditionalScales: true,
+      additionalScales: scales, bearings: [45, 135, 225, 315], generationNote: adjustmentNote });
+  }
+  const relaxed = { ...preferences, preferSidewalks: false, avoidMajorRoads: false };
+  if (pool.length < 3) {
+    await run(relaxed, { passId: 'softened', relaxedPass: true,
+      additionalScales: [0.75, 1.25], bearings: [22.5, 112.5, 202.5, 292.5],
+      generationNote: 'Sidewalk and major-road preferences were relaxed to offer more route options.' });
+  }
+  if (pool.length < 3) {
+    await run({ ...relaxed, preferLoop: false }, { passId: 'alternatives', relaxedPass: true,
+      onlyAdditionalScales: true, additionalScales: [0.5, 0.75, 0.9, 1.1, 1.25, 1.5],
+      bearings: [0, 45, 90, 135, 180, 225, 270, 315],
+      generationNote: preferences.preferLoop
+        ? 'Loop constraint relaxed to offer an alternative; sidewalk and major-road preferences could not be guaranteed.'
+        : 'Sidewalk and major-road preferences were relaxed to offer more route options.' });
+  }
+  if (pool.length > 0 && pool.length < 3) {
+    // Compass waypoints may fall outside a narrow mapped corridor. Seed the
+    // final attempt from a known route; Valhalla still calculates every path.
+    const source = [...pool].sort((a, b) => a.features.distanceDeltaKm - b.features.distanceDeltaKm)[0];
+    const coordinates = source.geometry.coordinates;
+    const total = geometryDistanceKm(coordinates);
+    const networkWaypoints = [0.08, 0.15, 0.23, 0.30, 0.40].map((fraction): [number, number] => {
+      let remaining = total * fraction;
+      for (let index = 1; index < coordinates.length; index++) {
+        const previous = coordinates[index - 1];
+        const current = coordinates[index];
+        const segment = haversineDistanceKm(previous, current);
+        if (remaining <= segment) {
+          const ratio = remaining / segment;
+          return [previous[1] + (current[1] - previous[1]) * ratio,
+            previous[0] + (current[0] - previous[0]) * ratio];
+        }
+        remaining -= segment;
+      }
+      return [coordinates[1][1], coordinates[1][0]];
+    });
+    await run({ ...relaxed, preferLoop: false }, { passId: 'network', relaxedPass: true,
+      networkWaypoints,
+      generationNote: 'Distance and route preferences were relaxed to offer an out-and-back option on the available road network.' });
+  }
+  if (pool.length === 0) {
+    if (lastError) throw lastError;
+    throw new RoutingServiceError('No routable geometry is available near this starting point.', 404, 'ROUTE_NOT_FOUND');
+  }
+  const primaryTolerance = getMaximumDistanceDeviationKm(targetDistanceKm);
+  const fallbackTolerance = getMaximumDistanceDeviationKm(targetDistanceKm, true);
+  return pool.map((route) => ({
+    ...route,
+    generationNote: [route.generationNote,
+      route.features.distanceDeltaKm > primaryTolerance
+        ? route.features.distanceDeltaKm <= fallbackTolerance
+          ? 'Distance range widened to include this available option.'
+          : 'This route is farther from your target; it is included as an available alternative.'
+        : undefined,
+    ].filter(Boolean).join(' ') || undefined,
+  }));
+}
+
+
+/** ORS is preferred when configured; retain partial results if fallback fails. */
+export async function generateCandidateRoutes(
+  activity: string,
+  targetDistanceKm: number,
+  preferences: RoutePreferences,
+  startLocation: StartLocation,
+  options: CandidateGenerationOptions = {},
+): Promise<CandidateRoute[]> {
+  const config = getRoutingConfig();
+  const deadlineAt = options.deadlineAt ?? Date.now() + 12000;
+  if (config.provider === 'osrm') {
+    return generateOsrmCandidateRoutes(activity, targetDistanceKm, preferences, startLocation, { deadlineAt });
+  }
+  if (config.provider === 'valhalla') {
+    return selectAccurateRoutes(await generateValhallaCandidateRoutes(activity, targetDistanceKm, preferences, startLocation, { ...options, deadlineAt }), targetDistanceKm);
+  }
+  let primary: CandidateRoute[] = [];
+  let primaryError: unknown;
+  try {
+    primary = await generateOrsCandidateRoutes(activity, targetDistanceKm, preferences, startLocation,
+      { deadlineAt: Math.min(deadlineAt, Date.now() + 6500) });
+  } catch (error) { primaryError = error; }
+  if (primary.filter((route) => route.features.distanceDeltaKm <= preferredAccuracyKm(targetDistanceKm) + 1e-9).length >= 3) return selectAccurateRoutes(primary, targetDistanceKm);
+  if (config.valhallaBaseUrl && Date.now() < deadlineAt) {
+    console.warn(JSON.stringify({ event: 'routing_provider_fallback', from: 'ors', to: 'valhalla',
+      primaryCandidates: primary.length,
+      reason: primaryError instanceof RoutingServiceError ? primaryError.providerStatus : 'INSUFFICIENT_CANDIDATES' }));
+    try {
+      const fallback = await generateValhallaCandidateRoutes(activity, targetDistanceKm, preferences, startLocation,
+        { ...options, deadlineAt });
+      const combined = validateAndDeduplicateCandidateRoutes([...primary, ...fallback.map((route) => ({
+        ...route, generationNote: ['Used the backup routing provider.', route.generationNote].filter(Boolean).join(' '),
+      }))], targetDistanceKm);
+      return selectAccurateRoutes(combined, targetDistanceKm);
+    } catch (error) {
+      if (primary.length === 0) throw error;
+    }
+  }
+  if (primary.length > 0) return selectAccurateRoutes(primary, targetDistanceKm);
+  if (primaryError) throw primaryError;
+  throw new RoutingServiceError('No routable geometry is available near this starting point.', 404, 'ROUTE_NOT_FOUND', 'ors');
 }

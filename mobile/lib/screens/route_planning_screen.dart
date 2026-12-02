@@ -191,6 +191,7 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
     if (_isGenerating || _hasInvalidCustomDistance) return;
     FocusScope.of(context).unfocus();
     final distance = _customTargetDistanceKm ?? _targetDistanceKm;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
     setState(() {
       _isGenerating = true;
@@ -234,7 +235,6 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
       );
 
       if (!mounted) return;
-      setState(() => _isGenerating = false);
 
       if (routes.isEmpty) {
         throw Exception(
@@ -254,9 +254,13 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _isGenerating = false;
         _errorMessage = e.toString().replaceAll('Exception:', '').trim();
       });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_errorMessage!),
+        action:
+            SnackBarAction(label: 'Retry', onPressed: _handleGenerateRoutes),
+      ));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final errorContext = _errorKey.currentContext;
         if (!mounted || errorContext == null) return;
@@ -266,6 +270,8 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
                 ? Duration.zero
                 : const Duration(milliseconds: 160));
       });
+    } finally {
+      if (mounted) setState(() => _isGenerating = false);
     }
   }
 

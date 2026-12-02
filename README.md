@@ -11,7 +11,7 @@ Karipa is an Android app for planning and recording outdoor activities. It suppo
 - Compare distance on the weekly leaderboard
 - Choose metric or imperial units and light or dark appearance
 
-Routes are verified against Valhalla before they are returned. Groq is optional and is used only for preference interpretation and route-ranking assistance; routing geometry and distance always come from Valhalla.
+Routes are verified against the configured routing provider before they are returned. OpenRouteService (ORS) is primary when ORS_API_KEY is set; Valhalla is the fallback. Groq is optional and is used only for preference interpretation and route-ranking assistance; routing geometry and distance always come from a routing provider.
 
 ## Project structure
 
@@ -50,7 +50,7 @@ Edit `backend/.env` with at least:
 - `DATABASE_URL` and `DIRECT_URL`
 - `JWT_SECRET`
 - `LOCATION_DATA_ENCRYPTION_KEY`
-- `VALHALLA_BASE_URL`
+- `ORS_API_KEY` for ORS routing, or `VALHALLA_BASE_URL` for Valhalla
 
 Then run:
 
@@ -66,6 +66,15 @@ Then check:
 
 - `http://localhost:3000/api/health`
 - `http://localhost:3000/api/health/database`
+
+For ORS, set `ROUTING_PROVIDER=ors` and `ORS_API_KEY` in `backend/.env`. `ORS_BASE_URL` defaults to `https://api.heigit.org/openrouteservice`. Native round trips use five different seeds, with one bounded recovery batch if fewer than three distinct paths are found. Rate limits trigger Valhalla fallback, with `Retry-After` cooldowns honored by both providers. Set `ROUTING_PROVIDER=valhalla` to explicitly use Valhalla, even when an ORS key is present.
+
+For OSRM, set `ROUTING_PROVIDER=osrm`, `OSRM_FOOT_BASE_URL`, and `OSRM_BICYCLE_BASE_URL`. These must serve graphs built with `foot.lua` and `bicycle.lua` respectively; OSRM profiles are selected during extraction, not by changing a query URL. The URL profile names default to `foot` and `bicycle` (`walking` and `cycling` aliases are supported). No driving endpoint is used as an activity fallback. Existing ORS provider selection remains unchanged unless OSRM is explicitly selected.
+
+OSRM probes four directions, rescales each loop radius by `target / measured distance`, and requests full GeoJSON geometry. Out-and-back candidates are trimmed at half the requested distance and mirrored only after routing confirms the same path is traversable back to the start. Their distances come from the trimmed geometry and durations are proportional estimates. Matching a target is measured, not guaranteed by a scale formula: road snapping can change the path. Ranking keeps distance first, prefers unspurred paths within the smaller of 0.30 km or 4%, and includes wider alternatives only to fill three options. Groq supplies explanations and breaks equal-distance ties; it cannot promote a farther route above a closer one.
+
+
+Use a Valhalla instance you control for reliable fallback routing. Public demo instances can time out or rate-limit requests. Verify that `${VALHALLA_BASE_URL}/status` responds from the backend machine before testing route generation. The generator sends at most three routing requests concurrently, stops when three distinct candidates are available, and avoids repeating all preference passes when the server is unreachable.
 
 Groq is optional. Set `GROQ_API_KEY` to enable it. Leave it unset to use deterministic routing and ranking. SMTP settings are required for registration and password recovery email delivery. Configure `PASSWORD_RECOVERY_SECRET` for recovery; see [password recovery setup and verification](docs/password-recovery.md).
 

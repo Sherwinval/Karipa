@@ -95,7 +95,7 @@ class RouteDetailsScreen extends StatelessWidget {
                         ),
                         StatusBadge(
                           text: route.rankingSource == 'ai_assisted'
-                              ? 'AI-assisted tie-break'
+                              ? 'AI-assisted ranking'
                               : 'Fallback ranking',
                           color: Theme.of(context).colorScheme.onSurface,
                           icon: Icons.straighten,
@@ -112,7 +112,7 @@ class RouteDetailsScreen extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
-                        '${route.rankingSource == 'ai_assisted' ? 'AI-assisted tie-break' : 'Deterministic fallback ranking'}: ${route.reasoning}',
+                        '${route.rankingSource == 'ai_assisted' ? 'AI-assisted ranking' : 'Deterministic fallback ranking'}: ${route.reasoning}',
                         style: TextStyle(
                           fontSize: 13,
                           color: Theme.of(context).colorScheme.onSurface,
@@ -128,7 +128,9 @@ class RouteDetailsScreen extends StatelessWidget {
                         Expanded(
                           child: MetricTile(
                             label: 'Actual distance',
-                            value: units.distanceFromKm(route.distanceKm).toStringAsFixed(2),
+                            value: units
+                                .distanceFromKm(route.distanceKm)
+                                .toStringAsFixed(2),
                             unit: units.distanceUnit,
                             icon: Icons.straighten,
                             color: KaripaPalette.coral,

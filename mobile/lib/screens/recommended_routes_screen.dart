@@ -45,6 +45,11 @@ class RecommendedRoutesScreen extends StatelessWidget {
                     count: routes.length,
                     firstRoute: routes.firstOrNull,
                     units: units,
+                    fallbackNotes: routes
+                        .map((route) => route.generationNote)
+                        .whereType<String>()
+                        .toSet()
+                        .toList(),
                   );
                 }
                 final route = routes[index - 1];
@@ -84,6 +89,7 @@ class _RouteSummary extends StatelessWidget {
     required this.count,
     required this.firstRoute,
     required this.units,
+    required this.fallbackNotes,
   });
 
   final String activity;
@@ -91,6 +97,7 @@ class _RouteSummary extends StatelessWidget {
   final int count;
   final PathRoute? firstRoute;
   final UnitPreferences units;
+  final List<String> fallbackNotes;
 
   @override
   Widget build(BuildContext context) {
@@ -102,8 +109,9 @@ class _RouteSummary extends StatelessWidget {
         threshold != null && closeCandidateAvailable == false;
     final preferenceNotice = firstRoute?.preferenceNotice?.trim();
     final warnings = [
+      ...fallbackNotes,
       if (outsideTolerance)
-        'No route is within ${units.formatDistance(threshold)} of the target.',
+        'These are the closest available alternatives. Compare each distance with your target.',
       if (preferenceNotice != null && preferenceNotice.isNotEmpty)
         preferenceNotice,
     ];
@@ -141,6 +149,10 @@ class _RouteSummary extends StatelessWidget {
               ),
             ),
           ],
+          if (firstRoute?.distanceInsight case final insight?) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(insight, style: theme.textTheme.bodyMedium),
+          ],
           const SizedBox(height: AppSpacing.xs),
           if (firstRoute != null)
             ExpansionTile(
@@ -157,7 +169,7 @@ class _RouteSummary extends StatelessWidget {
               children: [
                 Text(
                   firstRoute?.rankingSource == 'ai_assisted'
-                      ? 'AI explanations and preference signals can break ties between routes within 0.05 km of the closest match.'
+                      ? 'AI ranks the closest available options using distance and your preferences.'
                       : 'Deterministic ranking was used. Route validity and actual distance take priority.',
                   style: theme.textTheme.bodySmall,
                 ),
@@ -167,7 +179,7 @@ class _RouteSummary extends StatelessWidget {
                     threshold == null
                         ? 'No distance tolerance was provided by the route service.'
                         : closeCandidateAvailable == true
-                            ? 'Only routes within ${units.formatDistance(threshold)} of the target are shown.'
+                            ? 'Routes near your target are prioritized; alternatives may vary by more than ${units.formatDistance(threshold)}.'
                             : 'Distance tolerance was ${units.formatDistance(threshold)}.',
                     style: theme.textTheme.bodySmall,
                   ),
@@ -245,6 +257,22 @@ class _RouteCard extends StatelessWidget {
                   requestedTargetKm: targetDistanceKm),
               style: supportingText,
             ),
+            if (route.generationNote case final note?) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.info_outline,
+                      size: 20, color: colors.onSurfaceVariant),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(child: Text(note, style: supportingText)),
+                ],
+              ),
+            ],
+            if (route.reasoning.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(route.reasoning, style: supportingText),
+            ],
             if (route.isTopRecommendation) ...[
               const SizedBox(height: AppSpacing.sm),
               Text(
