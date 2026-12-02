@@ -1,6 +1,6 @@
 # Karipa
 
-Karipa is an Android app for planning and recording outdoor activities. It supports walking, jogging, running, and cycling, with route planning powered by Valhalla and OpenStreetMap.
+Karipa is an Android app for planning and recording outdoor activities. It supports walking, jogging, running, and cycling, with route planning powered by OpenRouteService (ORS), optional Valhalla support, and OpenStreetMap.
 
 ## Features
 
@@ -11,7 +11,7 @@ Karipa is an Android app for planning and recording outdoor activities. It suppo
 - Compare distance on the weekly leaderboard
 - Choose metric or imperial units and light or dark appearance
 
-Routes are verified against the configured routing provider before they are returned. OpenRouteService (ORS) is primary when ORS_API_KEY is set; Valhalla is the fallback. Groq is optional and is used only for preference interpretation and route-ranking assistance; routing geometry and distance always come from a routing provider.
+Routes are verified against the configured routing provider before they are returned. OpenRouteService (ORS) always generates primary routes; optional Valhalla runs concurrently to add preference-costed alternatives. ORS supplies additional alternatives when supporting routes are unavailable. Groq is optional and is used only for preference interpretation and route-ranking assistance; routing geometry and distance always come from a routing provider.
 
 ## Project structure
 
@@ -31,7 +31,8 @@ The Python project in `ai/` is a legacy route scorer and is not required to run 
 - Flutter SDK with Dart 3.3 or later
 - PostgreSQL 16 with PostGIS
 - Android Studio or a connected Android device
-- A reachable Valhalla server
+- An OpenRouteService API key
+- Optionally, a reachable Valhalla server for supporting alternatives
 
 ## Quick start
 
@@ -50,7 +51,7 @@ Edit `backend/.env` with at least:
 - `DATABASE_URL` and `DIRECT_URL`
 - `JWT_SECRET`
 - `LOCATION_DATA_ENCRYPTION_KEY`
-- `ORS_API_KEY` for ORS routing, or `VALHALLA_BASE_URL` for Valhalla
+- `ORS_API_KEY` for primary routing; optionally `VALHALLA_BASE_URL` for supporting routes
 
 Then run:
 
@@ -67,14 +68,13 @@ Then check:
 - `http://localhost:3000/api/health`
 - `http://localhost:3000/api/health/database`
 
-For ORS, set `ROUTING_PROVIDER=ors` and `ORS_API_KEY` in `backend/.env`. `ORS_BASE_URL` defaults to `https://api.heigit.org/openrouteservice`. Native round trips use five different seeds, with one bounded recovery batch if fewer than three distinct paths are found. Rate limits trigger Valhalla fallback, with `Retry-After` cooldowns honored by both providers. Set `ROUTING_PROVIDER=valhalla` to explicitly use Valhalla, even when an ORS key is present.
+Set `ORS_API_KEY` in `backend/.env`. `ORS_BASE_URL` defaults to `https://api.openrouteservice.org` and can point to another ORS API root. No provider selector is needed. The server validates the key's presence and routing URL schemes at startup; this does not check live credentials or network availability.
 
-For OSRM, set `ROUTING_PROVIDER=osrm`, `OSRM_FOOT_BASE_URL`, and `OSRM_BICYCLE_BASE_URL`. These must serve graphs built with `foot.lua` and `bicycle.lua` respectively; OSRM profiles are selected during extraction, not by changing a query URL. The URL profile names default to `foot` and `bicycle` (`walking` and `cycling` aliases are supported). No driving endpoint is used as an activity fallback. Existing ORS provider selection remains unchanged unless OSRM is explicitly selected.
+ORS requests GeoJSON with `foot-walking` for walking, jogging, and running, or `cycling-regular` for cycling. Loops start with four distinct native round-trip seeds; one bounded calibration or new-seed pass follows when needed. Out-and-back routes are trimmed at half the requested distance and mirrored only after ORS confirms the return path. Their distances come from the trimmed geometry and durations are estimates. Supplementary directional routes can fill a sparse pool, with any loop preference relaxation included in the explanation. Routing cooldowns honor `Retry-After`; unavailable primary services cannot guarantee three distinct routes.
 
-OSRM probes four directions, rescales each loop radius by `target / measured distance`, and requests full GeoJSON geometry. Out-and-back candidates are trimmed at half the requested distance and mirrored only after routing confirms the same path is traversable back to the start. Their distances come from the trimmed geometry and durations are proportional estimates. Matching a target is measured, not guaranteed by a scale formula: road snapping can change the path. Ranking keeps distance first, prefers unspurred paths within the smaller of 0.30 km or 4%, and includes wider alternatives only to fill three options. Groq supplies explanations and breaks equal-distance ties; it cannot promote a farther route above a closer one.
+`VALHALLA_BASE_URL` is optional. When configured, four supporting requests run concurrently with ORS, with a shared 3.8-second deadline and no retries. Valhalla errors, rate limits, timeouts, and unusable results leave ORS generation running. Both engines' candidates are validated, deduplicated by geometry overlap, and checked for retraced loop spurs. Preferred accuracy is the smaller of 0.30 km or 4% of the target; wider alternatives are labeled if fewer than three accurate paths are available.
 
-
-Use a Valhalla instance you control for reliable fallback routing. Public demo instances can time out or rate-limit requests. Verify that `${VALHALLA_BASE_URL}/status` responds from the backend machine before testing route generation. The generator sends at most three routing requests concurrently, stops when three distinct candidates are available, and avoids repeating all preference passes when the server is unreachable.
+Deterministic scores combine target-distance accuracy with preference evidence. Groq compares the combined pool against the selected switches and notes, returning `rankedIds`, per-route reasons, and `comparisonInsight`. Ranking has a 2.8-second deadline and no retries, with deterministic fallback. Applied routing costs indicate preferences, not verified sidewalk, road, or terrain guarantees. ORS walking and cycling profiles do not support `highways` avoidance; hill preferences use supported steps avoidance and cycling gradient weighting.
 
 Groq is optional. Set `GROQ_API_KEY` to enable it. Leave it unset to use deterministic routing and ranking. SMTP settings are required for registration and password recovery email delivery. Configure `PASSWORD_RECOVERY_SECRET` for recovery; see [password recovery setup and verification](docs/password-recovery.md).
 

@@ -34,7 +34,7 @@ export const routePreferenceInterpretationSchema = {
 export const routeCandidateEvaluationSchema = {
   type: 'object',
   properties: {
-    rankedRouteIds: { type: 'array', items: { type: 'string' } },
+    rankedIds: { type: 'array', items: { type: 'string' } },
     candidateReasons: {
       type: 'array',
       items: {
@@ -47,9 +47,9 @@ export const routeCandidateEvaluationSchema = {
         additionalProperties: false,
       },
     },
-    distanceInsight: { type: 'string' },
+    comparisonInsight: { type: 'string' },
   },
-  required: ['rankedRouteIds', 'candidateReasons', 'distanceInsight'],
+  required: ['rankedIds', 'candidateReasons', 'comparisonInsight'],
   additionalProperties: false,
 };
 
@@ -112,12 +112,12 @@ export const routePreferenceInterpretationValidator = z.object({
 });
 
 export const routeCandidateEvaluationValidator = z.object({
-  rankedRouteIds: z.array(z.string().min(1)).min(1).max(8),
+  rankedIds: z.array(z.string().min(1)).min(1).max(8),
   candidateReasons: z.array(z.object({
     routeId: z.string().min(1),
     reason: z.string().min(1).max(240),
   })).max(8),
-  distanceInsight: z.string().min(1).max(500),
+  comparisonInsight: z.string().min(1).max(500),
 });
 
 export const candidateAdjustmentValidator = z.object({

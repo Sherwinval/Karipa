@@ -126,7 +126,9 @@ routeRouter.post('/generate', async (req, res) => {
       activity,
       targetDistanceKm,
       effectivePreferences,
-      validCandidates
+      validCandidates,
+      undefined,
+      additionalNotes,
     );
 
     logStage('ranking');
@@ -154,9 +156,11 @@ routeRouter.post('/generate', async (req, res) => {
         closeCandidateAvailable: rankedRoutes.some((route) => route.absoluteDistanceDeviationKm <= maximumDistanceDeviationKm),
         fallbackNotes: [...new Set(rankedRoutes.flatMap((route) => route.generationNote ? [route.generationNote] : []))],
         distanceInsight: rankedRoutes[0].distanceInsight,
+        comparisonInsight: rankedRoutes[0].comparisonInsight,
+        rankedIds: rankedRoutes.map(route => route.id),
         limitedDiversity: rankedRoutes.length < 3,
         rankingSource: rankedRoutes[0].rankingSource,
-        providers: [...new Set(rankedRoutes.map((route) => route.provider ?? 'valhalla'))],
+        providers: [...new Set(rankedRoutes.map((route) => route.provider ?? 'ors'))],
         notesInterpreted,
         unsupportedPreferences,
         startLocation,

@@ -92,7 +92,7 @@ routeRouter.post('/generate', async (req, res) => {
         const maximumDistanceDeviationKm = getMaximumDistanceDeviationKm(targetDistanceKm);
         const validCandidates = validateAndDeduplicateCandidateRoutes(candidates, targetDistanceKm);
         logStage('validation');
-        const rankedRoutes = await rankCandidateRoutes(activity, targetDistanceKm, effectivePreferences, validCandidates);
+        const rankedRoutes = await rankCandidateRoutes(activity, targetDistanceKm, effectivePreferences, validCandidates, undefined, additionalNotes);
         logStage('ranking');
         if (rankedRoutes.length === 0) {
             const suggestions = ['Try a nearby distance or disable the loop preference.'];
@@ -117,9 +117,11 @@ routeRouter.post('/generate', async (req, res) => {
                 closeCandidateAvailable: rankedRoutes.some((route) => route.absoluteDistanceDeviationKm <= maximumDistanceDeviationKm),
                 fallbackNotes: [...new Set(rankedRoutes.flatMap((route) => route.generationNote ? [route.generationNote] : []))],
                 distanceInsight: rankedRoutes[0].distanceInsight,
+                comparisonInsight: rankedRoutes[0].comparisonInsight,
+                rankedIds: rankedRoutes.map(route => route.id),
                 limitedDiversity: rankedRoutes.length < 3,
                 rankingSource: rankedRoutes[0].rankingSource,
-                providers: [...new Set(rankedRoutes.map((route) => route.provider ?? 'valhalla'))],
+                providers: [...new Set(rankedRoutes.map((route) => route.provider ?? 'ors'))],
                 notesInterpreted,
                 unsupportedPreferences,
                 startLocation,

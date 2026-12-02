@@ -3,7 +3,7 @@ export class RoutingServiceError extends Error {
     message: string,
     readonly statusCode: number,
     readonly providerStatus?: string,
-    readonly provider: 'ors' | 'valhalla' | 'osrm' = 'valhalla',
+    readonly provider: 'ors' | 'valhalla' = 'valhalla',
   ) {
     super(message);
     this.name = 'RoutingServiceError';

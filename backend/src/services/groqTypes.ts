@@ -23,6 +23,11 @@ export interface RouteRecommendationRequest {
 }
 
 export interface RouteCandidateForRanking {
+  provider?: 'ors' | 'valhalla';
+  targetDistanceKm?: number;
+  distanceDeviationKm?: number;
+  baselineScore?: number;
+  preferenceMetadata?: import('./routingService.js').CandidateRoute['preferenceMetadata'];
   calibrated?: boolean;
   distanceMethod?: 'provider' | 'trimmed_geometry';
   backtrackingRatio?: number;
@@ -48,6 +53,8 @@ export interface RoutePreferenceInterpretation {
 }
 
 export interface RouteCandidateEvaluation {
+  rankedIds?: string[];
+  comparisonInsight?: string;
   rankedRouteIds: string[];
   candidateReasons: { routeId: string; reason: string }[];
   distanceInsight: string;
@@ -98,6 +105,7 @@ export interface UnavailableDistanceExplanation {
 }
 
 export interface RoutePreferencesForEvaluation {
+  additionalNotes?: string;
   avoidMajorRoads?: boolean;
   preferSidewalks?: boolean;
   preferLoop?: boolean;

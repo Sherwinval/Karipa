@@ -58,3 +58,33 @@ export function geometryFingerprint(coordinates: [number, number][]): string {
   return samples.join(';') < reversed.join(';') ? samples.join(';') : reversed.join(';');
 }
 
+
+/** Compare paths by distance along the geometry, independent of vertex density or direction. */
+export function geometriesOverlap(a: [number, number][], b: [number, number][]): boolean {
+  const covered = (source: [number, number][], other: [number, number][]): number => {
+    const total = geometryDistanceKm(source);
+    let hits = 0;
+    let segment = 1;
+    let preceding = 0;
+    for (let index = 0; index < 40; index++) {
+      const distance = total * (index + 0.5) / 40;
+      while (segment < source.length - 1 && preceding + haversineDistanceKm(source[segment - 1], source[segment]) < distance) {
+        preceding += haversineDistanceKm(source[segment - 1], source[segment]); segment++;
+      }
+      const start = source[segment - 1], end = source[segment];
+      const fraction = (distance - preceding) / haversineDistanceKm(start, end);
+      const point: [number, number] = [start[0] + (end[0] - start[0]) * fraction, start[1] + (end[1] - start[1]) * fraction];
+      const lonScale = Math.cos(point[1] * Math.PI / 180);
+      if (other.slice(1).some((to, edge) => {
+        const from = other[edge];
+        const dx = (to[0] - from[0]) * lonScale, dy = to[1] - from[1];
+        const px = (point[0] - from[0]) * lonScale, py = point[1] - from[1];
+        const lengthSquared = dx * dx + dy * dy;
+        const t = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, (px * dx + py * dy) / lengthSquared));
+        return Math.hypot(px - dx * t, py - dy * t) * 111.32 <= 0.015;
+      })) hits++;
+    }
+    return hits / 40;
+  };
+  return covered(a, b) >= 0.90 && covered(b, a) >= 0.90;
+}

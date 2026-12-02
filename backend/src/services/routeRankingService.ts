@@ -24,6 +24,7 @@ export interface RankedRoute extends CandidateRoute {
   absoluteDistanceDeviationKm: number;
   percentageDistanceDeviation: number;
   distanceInsight?: string;
+  comparisonInsight?: string;
   rankingSource: 'ai_assisted' | 'deterministic_fallback';
 }
 
@@ -71,6 +72,9 @@ function preferenceScore(route: CandidateRoute, preferences: RoutePreferences, a
       score += ratio(route.features.cyclingLaneRatio);
     }
   }
+  for (const key of ['avoidHills', 'avoidMajorRoads', 'preferSidewalks', 'preferCyclingInfrastructure'] as const) {
+    if (preferences[key] && route.preferenceMetadata?.[key]) { criteria++; score += 0.75; }
+  }
   return criteria === 0 ? 0.5 : score / criteria;
 }
 
@@ -80,6 +84,7 @@ export async function rankCandidateRoutes(
   preferences: RoutePreferences,
   routes: CandidateRoute[],
   aiRanker: RouteCandidateRanker = evaluateRouteCandidates,
+  additionalNotes?: string,
 ): Promise<RankedRoute[]> {
   if (!Number.isFinite(targetDistanceKm) || targetDistanceKm <= 0) return [];
   const validatedRoutes = selectAccurateRoutes(validateAndDeduplicateCandidateRoutes(routes, targetDistanceKm), targetDistanceKm);
@@ -94,22 +99,27 @@ export async function rankCandidateRoutes(
       route,
       distanceDeltaKm,
       preferenceScore: preferencesScore,
-      score: Number(Math.max(0, distanceScore - (route.features.isLoop ? Math.min(50, (route.features.backtrackingRatio ?? 0) * 100) : 0)).toFixed(1)),
+      score: Number(Math.max(0, distanceScore * 0.85 + preferencesScore * 15 - (route.features.isLoop ? Math.min(50, (route.features.backtrackingRatio ?? 0) * 100) : 0)).toFixed(1)),
     };
   });
 
-  scored.sort((a, b) => a.distanceDeltaKm - b.distanceDeltaKm ||
+  scored.sort((a, b) => b.score - a.score || a.distanceDeltaKm - b.distanceDeltaKm ||
     b.preferenceScore - a.preferenceScore || a.route.id.localeCompare(b.route.id));
   scored = scored.slice(0, 5);
 
   let aiOrder: Map<string, number> | undefined;
   let aiReasons: Map<string, string> | undefined;
-  const nearest = scored[0];
+  const nearest = scored.reduce((best, item) => item.distanceDeltaKm < best.distanceDeltaKm ? item : best);
   let distanceInsight = `Closest available option: ${nearest.route.distanceKm.toFixed(2)} km, ${nearest.distanceDeltaKm.toFixed(2)} km from your ${targetDistanceKm} km target.`;
   if (aiRanker !== evaluateRouteCandidates || isGroqEnabled()) {
     try {
       const candidates = scored.map(({ route, distanceDeltaKm }) => ({
         id: route.id,
+        provider: route.provider,
+        targetDistanceKm,
+        distanceDeviationKm: distanceDeltaKm,
+        preferenceMetadata: route.preferenceMetadata,
+        baselineScore: scored.find(item => item.route.id === route.id)!.score,
         distanceKm: route.distanceKm,
         absoluteDeviationKm: distanceDeltaKm,
         isLoop: route.features.isLoop,
@@ -124,9 +134,9 @@ export async function rankCandidateRoutes(
       const evaluation = await withinDeadline(aiRanker(
         activity,
         targetDistanceKm,
-        preferences,
+        { ...preferences, additionalNotes },
         candidates,
-      ), 2500);
+      ), 2800);
       const validIds = new Set(candidates.map(({ id }) => id));
       const returnedIds = new Set(evaluation.rankedRouteIds);
       if (
@@ -155,10 +165,7 @@ export async function rankCandidateRoutes(
   }
 
   if (aiOrder && scored.length > 1) {
-    scored.sort((a, b) => {
-      const difference = a.distanceDeltaKm - b.distanceDeltaKm;
-      return Math.abs(difference) > 1e-6 ? difference : aiOrder!.get(a.route.id)! - aiOrder!.get(b.route.id)!;
-    });
+    scored.sort((a, b) => aiOrder!.get(a.route.id)! - aiOrder!.get(b.route.id)!);
   }
 
   return scored.slice(0, 5).map((item, index) => {
@@ -197,6 +204,7 @@ export async function rankCandidateRoutes(
       absoluteDistanceDeviationKm: Number(item.distanceDeltaKm.toFixed(2)),
       percentageDistanceDeviation: Number(((item.distanceDeltaKm / targetDistanceKm) * 100).toFixed(1)),
       distanceInsight,
+      comparisonInsight: distanceInsight,
       rankingSource: aiOrder ? 'ai_assisted' : 'deterministic_fallback',
     };
   });

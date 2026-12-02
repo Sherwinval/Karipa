@@ -100,7 +100,7 @@ export async function interpretRoutePreferences(
 }
 
 /**
- * Evaluate only already-validated Valhalla routes. Geometry and sensitive
+ * Compare already-validated ORS and Valhalla routes. Geometry and sensitive
  * location data are deliberately excluded from the prompt.
  */
 export async function evaluateRouteCandidates(
@@ -111,6 +111,11 @@ export async function evaluateRouteCandidates(
 ): Promise<RouteCandidateEvaluation> {
   const candidateData = candidates.map((candidate) => ({
     id: candidate.id,
+    provider: candidate.provider,
+    targetDistanceKm: candidate.targetDistanceKm,
+    distanceDeviationKm: candidate.distanceDeviationKm,
+    preferenceMetadata: candidate.preferenceMetadata,
+    baselineScore: candidate.baselineScore,
     distanceKm: candidate.distanceKm,
     absoluteDeviationKm: candidate.absoluteDeviationKm,
     isLoop: candidate.isLoop,
@@ -126,7 +131,7 @@ export async function evaluateRouteCandidates(
     `Evaluate these already-validated ${activityType} route candidates.`,
     `Requested target: ${targetDistanceKm} km.`,
     `Preferences: ${JSON.stringify(preferences)}.`,
-    'Rank every candidate exactly once by increasing absolute distance deviation. Use preferences to break equal-distance ties only.',
+    'Compare ORS and Valhalla head-to-head against all selected criteria and notes. Balance distance accuracy with preference alignment, using baselineScore as a starting point. Rank every candidate exactly once. Explain per-route trade-offs and summarize the top options in comparisonInsight. Return the final order in rankedIds. When all options are ORS, compare their distance and loop differences, distinguishing applied routing preferences from unverified road and terrain properties. Applied costing is a routing bias, not measured terrain or sidewalk coverage.',
     'Give every candidate a clear, encouraging evidence-based reason and an overall distance insight. State the actual distance and deviation from the target. Mention calibrated loops, trimmed out-and-back distances, supplied backtracking and generationNote relaxations when present. Exact-distance geometry does not imply an exact duration.',
     'Do not infer road quality, safety, scenery, shade, accessibility, or a feature absent from the supplied facts.',
     JSON.stringify(candidateData),
@@ -136,10 +141,11 @@ export async function evaluateRouteCandidates(
     systemInstruction: 'Rank and explain only the supplied valid candidates. Return the required JSON object.',
     temperature: 0,
     maxTokens: 1600,
-    timeoutMs: 2400,
+    timeoutMs: 2700,
     maxRetries: 0,
   }, 'route_candidate_evaluation', 'route_candidate_evaluation', routeCandidateEvaluationSchema);
-  const parsed = parseModelResponse(text, routeCandidateEvaluationValidator);
+  const comparison = parseModelResponse(text, routeCandidateEvaluationValidator);
+  const parsed = { ...comparison, rankedRouteIds: comparison.rankedIds, distanceInsight: comparison.comparisonInsight };
   const expectedIds = new Set(candidates.map((candidate) => candidate.id));
   const returnedIds = new Set(parsed.rankedRouteIds);
   if (

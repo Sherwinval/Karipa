@@ -31,12 +31,12 @@ describe('Groq route ranking', () => {
         choices: [{
           message: {
             content: JSON.stringify({
-              rankedRouteIds: ['route-b', 'route-a'],
+              rankedIds: ['route-b', 'route-a'],
               candidateReasons: [
                 { routeId: 'route-a', reason: 'A little farther from the target.' },
                 { routeId: 'route-b', reason: 'Closer and matches the loop preference.' },
               ],
-              distanceInsight: 'Both candidates are within the requested target range.',
+              comparisonInsight: 'Both candidates are within the requested target range.',
             }),
           },
         }],
@@ -73,9 +73,9 @@ describe('Groq route ranking', () => {
       choices: [{
         message: {
           content: JSON.stringify({
-            rankedRouteIds: ['unknown'],
+            rankedIds: ['unknown'],
             candidateReasons: [{ routeId: 'unknown', reason: 'Unknown.' }],
-            distanceInsight: 'Not available.',
+            comparisonInsight: 'Not available.',
           }),
         },
       }],
@@ -131,9 +131,9 @@ describe('Groq route ranking', () => {
         choices: [{
           message: {
             content: JSON.stringify({
-              rankedRouteIds: ['route-a'],
+              rankedIds: ['route-a'],
               candidateReasons: [{ routeId: 'route-a', reason: 'Closest to target.' }],
-              distanceInsight: 'The route matches the requested target.',
+              comparisonInsight: 'The route matches the requested target.',
             }),
           },
         }],
