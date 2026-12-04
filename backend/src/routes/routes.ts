@@ -17,6 +17,7 @@ import { rankCandidateRoutes } from '../services/routeRankingService.js';
 import {
   interpretRoutePreferences,
   isGroqEnabled,
+  type RoutePreferenceInterpretation,
 } from '../services/groqService.js';
 
 export const routeRouter = Router();
@@ -72,10 +73,12 @@ routeRouter.post('/generate', async (req, res) => {
     const effectivePreferences: RoutePreferences = { ...preferences };
     const unsupportedPreferences: string[] = [];
     let notesInterpreted = false;
+    let parsedPreferences: RoutePreferenceInterpretation['constraints'] | undefined;
     if (additionalNotes && isGroqEnabled()) {
       try {
         const interpretation = await withinDeadline(interpretRoutePreferences(additionalNotes), 1500);
         const interpretedPreferences = interpretation.constraints;
+        parsedPreferences = interpretedPreferences;
         for (const key of [
           'avoidMajorRoads',
           'preferSidewalks',
@@ -129,6 +132,7 @@ routeRouter.post('/generate', async (req, res) => {
       validCandidates,
       undefined,
       additionalNotes,
+      { userPreferences: preferences, parsedPreferences },
     );
 
     logStage('ranking');
@@ -157,6 +161,7 @@ routeRouter.post('/generate', async (req, res) => {
         fallbackNotes: [...new Set(rankedRoutes.flatMap((route) => route.generationNote ? [route.generationNote] : []))],
         distanceInsight: rankedRoutes[0].distanceInsight,
         comparisonInsight: rankedRoutes[0].comparisonInsight,
+        overallInsight: rankedRoutes[0].overallInsight,
         rankedIds: rankedRoutes.map(route => route.id),
         limitedDiversity: rankedRoutes.length < 3,
         rankingSource: rankedRoutes[0].rankingSource,

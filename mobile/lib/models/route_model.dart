@@ -21,6 +21,7 @@ class PathRoute {
   final String? preferenceNotice;
   final String? generationNote;
   final String? distanceInsight;
+  final String? overallInsight;
   final List<LatLng> coordinates;
   final Map<String, dynamic> features;
   final Map<String, dynamic> rawJson;
@@ -46,6 +47,7 @@ class PathRoute {
     this.preferenceNotice,
     this.generationNote,
     this.distanceInsight,
+    this.overallInsight,
     required this.coordinates,
     required this.features,
     required this.rawJson,
@@ -94,6 +96,9 @@ class PathRoute {
       preferenceNotice: json['preferenceNotice'] as String?,
       generationNote: json['generationNote'] as String?,
       distanceInsight: json['distanceInsight'] as String?,
+      overallInsight: (json['overallInsight'] ??
+          json['comparisonInsight'] ??
+          json['distanceInsight']) as String?,
       coordinates: coords,
       features: (json['features'] as Map<String, dynamic>?) ?? {},
       rawJson: json,
@@ -108,6 +113,11 @@ class PathRoute {
         'distanceKm': distanceKm,
         'durationSeconds': durationSeconds,
         'score': score,
+        'rankingSource': rankingSource,
+        'rank': rank,
+        'isTopRecommendation': isTopRecommendation,
+        'reasoning': reasoning,
+        if (overallInsight != null) 'overallInsight': overallInsight,
         if (targetDistanceKm > 0) 'targetDistanceKm': targetDistanceKm,
         'features': features,
         'geometry': {
@@ -124,4 +134,7 @@ class PathRoute {
     final remMins = mins % 60;
     return '${hrs}h ${remMins}m';
   }
+
+  bool get usesAiComparison =>
+      rankingSource == 'groq' || rankingSource == 'ai_assisted';
 }

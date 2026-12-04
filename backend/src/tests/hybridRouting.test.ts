@@ -78,14 +78,20 @@ function network(mode: 'ok' | 'offline' | 'timeout' | 'body-timeout' | 'empty' |
     }
     calls.groq++;
     const body = JSON.parse(String(init?.body));
+    if (body.response_format.json_schema.name === 'route_preference_interpretation') {
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+        constraints: { preferLoop: true, avoidMajorRoads: null, preferSidewalks: null,
+          preferCyclingInfrastructure: null, avoidHills: true }, unsupportedPreferences: [],
+      }) } }] }));
+    }
     const prompt = body.messages.at(-1).content as string;
     calls.compared = JSON.parse(prompt.split('\n').at(-1)!);
     calls.preferences = JSON.parse(prompt.split('\n').find(line => line.startsWith('Preferences: '))!.slice(13, -1));
     const ranked = [...calls.compared].sort((a, b) => Number(b.provider === 'valhalla') - Number(a.provider === 'valhalla'));
     return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
-      rankedIds: ranked.map(route => route.id), candidateReasons: ranked.map(route => ({ routeId: route.id,
+      rankedIds: ranked.map(route => route.id), routeReasons: ranked.map(route => ({ routeId: route.id,
         reason: route.provider === 'valhalla' ? 'Preference costing offsets the small distance difference.' : 'ORS offers a closer target distance.' })),
-      comparisonInsight: 'ORS offers distance accuracy; Valhalla applies sidewalk and hill preferences.',
+      overallInsight: 'ORS offers distance accuracy; Valhalla applies sidewalk and hill preferences.',
     }) } }] }));
   }));
   return calls;
@@ -104,8 +110,8 @@ describe('dual-engine route generation and comparison', () => {
     expect(candidates.every(route => route.targetDistanceKm === 5 && route.coordinates.type === 'LineString')).toBe(true);
     const ranked = await rankCandidateRoutes('running', 5, preferences, candidates, undefined, 'prefer flat sidewalks');
     expect(ranked[0].provider).toBe('valhalla');
-    expect(ranked[0].rankingSource).toBe('ai_assisted');
-    expect(calls.compared.every(route => route.provider && route.targetDistanceKm === 5 && Number.isFinite(route.baselineScore))).toBe(true);
+    expect(ranked[0].rankingSource).toBe('groq');
+    expect(calls.compared.every(route => route.provider && route.targetDistanceKm === 5 && Number.isFinite(route.durationSeconds) && !('baselineScore' in route))).toBe(true);
     expect(calls.preferences.additionalNotes).toBe('prefer flat sidewalks');
     expect(ranked[0].comparisonInsight).toContain('ORS');
   });
@@ -122,7 +128,7 @@ describe('dual-engine route generation and comparison', () => {
     expect(calls.valhalla).toBe(4);
     const ranking = rankCandidateRoutes('walking', 5, preferences, candidates);
     await vi.advanceTimersByTimeAsync(0);
-    expect((await ranking).every(route => route.rankingSource === 'ai_assisted')).toBe(true);
+    expect((await ranking).every(route => route.rankingSource === 'groq')).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -143,14 +149,14 @@ describe('dual-engine route generation and comparison', () => {
     expect(routes.length).toBeGreaterThanOrEqual(3);
   });
 
-  it('returns deterministic comparison at 2800ms when Groq never settles', async () => {
+  it('returns deterministic comparison at 4500ms when Groq never settles', async () => {
     const calls = network('offline');
     const candidates = await generateCandidateRoutes('walking', 5, preferences, start);
     vi.useFakeTimers();
     const ranking = rankCandidateRoutes('walking', 5, preferences, candidates, () => new Promise(() => {}));
     let finished = false;
     void ranking.then(() => { finished = true; });
-    await vi.advanceTimersByTimeAsync(2799);
+    await vi.advanceTimersByTimeAsync(4499);
     expect(finished).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
     const routes = await ranking;
@@ -167,7 +173,7 @@ describe('dual-engine route generation and comparison', () => {
     const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
     vi.stubGlobal('fetch', fetchMock);
     const ranking = rankCandidateRoutes('walking', 5, preferences, candidates);
-    await vi.advanceTimersByTimeAsync(2800);
+    await vi.advanceTimersByTimeAsync(4500);
     const routes = await ranking;
     expect(routes.every(route => route.rankingSource === 'deterministic_fallback')).toBe(true);
     expect(routes.length).toBeGreaterThanOrEqual(3);
@@ -182,8 +188,27 @@ describe('dual-engine route generation and comparison', () => {
     expect(result.status).toBe(200);
     expect(result.body.meta.providers).toEqual(['ors']);
     expect(result.body.routes.length).toBeGreaterThanOrEqual(3);
-    expect(result.body.meta.rankingSource).toBe('ai_assisted');
+    expect(result.body.meta.rankingSource).toBe('groq');
     expect(result.body.meta.comparisonInsight).toBeTruthy();
+    expect(result.body.meta.overallInsight).toBe(result.body.routes[0].overallInsight);
+    expect(result.body.routes[0].reasoning).toBeTruthy();
+  });
+
+  it('passes raw notes, explicit switches, and parsed flags to comparison', async () => {
+    const calls = network('offline');
+    const app = express(); app.use(express.json()); app.use('/api/routes', routeRouter);
+    const result = await request(app).post('/api/routes/generate').send({
+      activity: 'running', targetDistanceKm: 5, startLocation: start,
+      preferences: { preferLoop: true, preferSidewalks: true, avoidHills: false },
+      additionalNotes: 'flat recovery run',
+    });
+    expect(result.status).toBe(200);
+    expect(result.body.meta.rankingSource).toBe('groq');
+    expect(calls.preferences).toMatchObject({
+      notes: 'flat recovery run', avoidHills: false,
+      userPreferences: { avoidHills: false, preferLoop: true, preferSidewalks: true },
+      parsedPreferences: { avoidHills: true, preferLoop: true },
+    });
   });
 });
 

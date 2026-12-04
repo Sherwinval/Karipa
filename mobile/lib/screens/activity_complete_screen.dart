@@ -8,6 +8,8 @@ import '../services/unit_preferences.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/activity_confirmation_dialog.dart';
 import '../widgets/route_map_widget.dart';
+import '../widgets/activity/activity_review_metrics.dart';
+import '../widgets/activity/activity_save_actions.dart';
 
 class ActivityCompleteScreen extends StatefulWidget {
   final String activityType;
@@ -197,7 +199,15 @@ class _ActivityCompleteScreenState extends State<ActivityCompleteScreen> {
               final margin = AppSpacing.pageMargin(constraints.maxWidth);
               final pinActions = constraints.maxHeight >= 540 &&
                   MediaQuery.textScalerOf(context).scale(16) <= 20;
-              final actions = _buildActions(context);
+              final actions = ActivitySaveActions(
+                actionsKey: _actionsKey,
+                saveError: _saveError,
+                isSaved: _isSaved,
+                savedLocally: _savedLocally,
+                isSaving: _isSaving,
+                onSave: _saveActivity,
+                onDiscard: _discardActivity,
+              );
               return Column(
                 children: [
                   Expanded(
@@ -299,24 +309,24 @@ class _ActivityCompleteScreenState extends State<ActivityCompleteScreen> {
         ),
       ],
       const SizedBox(height: AppSpacing.xl),
-      _ReviewMetrics(metrics: [
-        _ReviewMetric(
+      ActivityReviewMetrics(metrics: [
+        ActivityReviewMetric(
           label: 'GPS distance',
           value: units.distanceFromKm(widget.distanceKm).toStringAsFixed(2),
           unit: units.distanceUnit,
           icon: Icons.straighten,
         ),
-        _ReviewMetric(
+        ActivityReviewMetric(
           label: 'Active duration',
           value: _formatDuration(widget.durationSeconds),
           icon: Icons.timer_outlined,
         ),
-        _ReviewMetric(
+        ActivityReviewMetric(
           label: 'Total elapsed',
           value: _formatDuration(widget.totalElapsedSeconds),
           icon: Icons.schedule,
         ),
-        _ReviewMetric(
+        ActivityReviewMetric(
           label: _isCycling ? 'Average speed' : 'Average pace',
           value: paceOrSpeed?.group(1) ?? widget.paceOrSpeed,
           unit: paceOrSpeed?.group(2),
@@ -372,221 +382,5 @@ class _ActivityCompleteScreenState extends State<ActivityCompleteScreen> {
         style: muted,
       ),
     ];
-  }
-
-  Widget _buildActions(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final error = _saveError;
-    final primaryStyle = FilledButton.styleFrom(
-      minimumSize: const Size.fromHeight(AppSizes.buttonHeight),
-    );
-    final secondaryStyle = TextButton.styleFrom(
-      minimumSize: const Size.fromHeight(AppSizes.touchTarget),
-      foregroundColor: scheme.onSurface,
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-    );
-    return Column(
-      key: _actionsKey,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (error != null) ...[
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              'Could not save this activity.\n$error',
-              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-        ],
-        if (_isSaved) ...[
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              _savedLocally ? 'Saved on this device' : 'Saved to your account',
-              style: theme.textTheme.titleMedium,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          FilledButton(
-            onPressed: () => Navigator.pushNamedAndRemoveUntil(
-              context,
-              '/home',
-              (route) => false,
-            ),
-            style: primaryStyle,
-            child: const Text('Back to Home', textAlign: TextAlign.center),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          TextButton(
-            onPressed: () => Navigator.pushNamedAndRemoveUntil(
-              context,
-              '/activity_history',
-              (route) => false,
-            ),
-            style: secondaryStyle,
-            child: const Text('View Activity History',
-                textAlign: TextAlign.center),
-          ),
-        ] else ...[
-          FilledButton(
-            onPressed: _isSaving ? null : _saveActivity,
-            style: primaryStyle,
-            child: Semantics(
-              liveRegion: _isSaving,
-              child: Text(
-                _isSaving
-                    ? 'Saving…'
-                    : error == null
-                        ? 'Save activity'
-                        : 'Retry save',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          TextButton(
-            onPressed: _isSaving ? null : _discardActivity,
-            style: secondaryStyle,
-            child: const Text('Discard activity', textAlign: TextAlign.center),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _ReviewMetrics extends StatelessWidget {
-  const _ReviewMetrics({required this.metrics});
-
-  final List<_ReviewMetric> metrics;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final scaler = MediaQuery.textScalerOf(context);
-        final cardWidth = (constraints.maxWidth - AppSpacing.md) / 2;
-        final twoColumns = scaler.scale(16) <= 20 &&
-            cardWidth >= 124 &&
-            metrics.every((metric) {
-              final painter = TextPainter(
-                text: TextSpan(
-                    text: metric.value, style: metric.valueStyle(context)),
-                textScaler: scaler,
-                textDirection: Directionality.of(context),
-              )..layout();
-              final fits = painter.width <= cardWidth - 2 * AppSpacing.md;
-              painter.dispose();
-              return fits;
-            });
-
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: AppSpacing.md,
-          children: [
-            if (twoColumns)
-              for (var i = 0; i < metrics.length; i += 2)
-                IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    spacing: AppSpacing.md,
-                    children: [
-                      for (final metric in [metrics[i], metrics[i + 1]])
-                        Expanded(
-                          child: metric.buildCard(
-                            context,
-                            paired: true,
-                            reserveUnitSpace: metrics[i].unit != null ||
-                                metrics[i + 1].unit != null,
-                          ),
-                        ),
-                    ],
-                  ),
-                )
-            else
-              for (final metric in metrics) metric.buildCard(context),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _ReviewMetric {
-  const _ReviewMetric({
-    required this.label,
-    required this.value,
-    required this.icon,
-    this.unit,
-  });
-
-  final String label;
-  final String value;
-  final IconData icon;
-  final String? unit;
-
-  TextStyle? valueStyle(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return (value == 'Unavailable' ? text.titleMedium : text.headlineSmall)
-        ?.copyWith(
-      fontWeight: FontWeight.w700,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
-  }
-
-  Widget buildCard(
-    BuildContext context, {
-    bool paired = false,
-    bool reserveUnitSpace = false,
-  }) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final labelStyle = theme.textTheme.labelMedium?.copyWith(
-      color: scheme.onSurfaceVariant,
-    );
-    final unitStyle = theme.textTheme.bodySmall?.copyWith(
-      color: scheme.onSurfaceVariant,
-    );
-    return Semantics(
-      container: true,
-      label: '$label: $value${unit == null ? '' : ' $unit'}',
-      excludeSemantics: true,
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerLow,
-          border: Border.all(
-            color: scheme.outlineVariant.withValues(alpha: 0.18),
-          ),
-          borderRadius: BorderRadius.circular(AppRadii.panel),
-        ),
-        child: Column(
-          mainAxisSize: paired ? MainAxisSize.max : MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, size: 16, color: scheme.onSurfaceVariant),
-                const SizedBox(width: AppSpacing.xs),
-                Expanded(child: Text(label, style: labelStyle)),
-              ],
-            ),
-            if (paired) const Spacer(),
-            const SizedBox(height: AppSpacing.sm),
-            Text(value, style: valueStyle(context)),
-            if (unit != null || reserveUnitSpace) ...[
-              const SizedBox(height: AppSpacing.xs),
-              Text(unit ?? ' ', style: unitStyle),
-            ],
-          ],
-        ),
-      ),
-    );
   }
 }

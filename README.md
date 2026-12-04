@@ -22,8 +22,6 @@ Routes are verified against the configured routing provider before they are retu
 | `backend/prisma/` | PostgreSQL/PostGIS schema and migrations |
 | `docs/` | Database and frontend setup guides |
 
-The Python project in `ai/` is a legacy route scorer and is not required to run Karipa.
-
 ## Requirements
 
 - Git
@@ -38,7 +36,7 @@ The Python project in `ai/` is a legacy route scorer and is not required to run 
 
 ### 1. Set up PostgreSQL
 
-Create a PostgreSQL database with PostGIS enabled. Follow [the database setup guide](docs/database-setup.md). Do not use `docker-compose.yml` for local PostGIS setup; it defines a plain PostgreSQL container.
+Create a local PostgreSQL 16 database with PostGIS enabled. Follow [the database setup guide](docs/database-setup.md).
 
 ### 2. Configure and start the API
 
@@ -74,9 +72,9 @@ ORS requests GeoJSON with `foot-walking` for walking, jogging, and running, or `
 
 `VALHALLA_BASE_URL` is optional. When configured, four supporting requests run concurrently with ORS, with a shared 3.8-second deadline and no retries. Valhalla errors, rate limits, timeouts, and unusable results leave ORS generation running. Both engines' candidates are validated, deduplicated by geometry overlap, and checked for retraced loop spurs. Preferred accuracy is the smaller of 0.30 km or 4% of the target; wider alternatives are labeled if fewer than three accurate paths are available.
 
-Deterministic scores combine target-distance accuracy with preference evidence. Groq compares the combined pool against the selected switches and notes, returning `rankedIds`, per-route reasons, and `comparisonInsight`. Ranking has a 2.8-second deadline and no retries, with deterministic fallback. Applied routing costs indicate preferences, not verified sidewalk, road, or terrain guarantees. ORS walking and cycling profiles do not support `highways` avoidance; hill preferences use supported steps avoidance and cycling gradient weighting.
+When enabled, Groq compares the full validated candidate pool against the selected switches, raw notes, distance target, and geometry quality. It returns `rankedIds`, comparative `routeReasons`, and `overallInsight`; the API labels these results `rankingSource: "groq"`. Comparison has a shared 4.5-second budget including one retry after 200 ms for transient network or server errors. Invalid IDs, invalid explanations, or non-loop routes ordered ahead of valid loops when loops are preferred trigger deterministic fallback. Deterministic scores run only on fallback. The legacy numeric `score` is 0 for Groq results because Groq supplies an order rather than a suitability score; use `rank` and `rankingSource` to interpret recommendations. Applied routing costs indicate preferences, not verified sidewalk, road, or terrain guarantees. ORS walking and cycling profiles do not support `highways` avoidance; hill preferences use supported steps avoidance and cycling gradient weighting.
 
-Groq is optional. Set `GROQ_API_KEY` to enable it. Leave it unset to use deterministic routing and ranking. SMTP settings are required for registration and password recovery email delivery. Configure `PASSWORD_RECOVERY_SECRET` for recovery; see [password recovery setup and verification](docs/password-recovery.md).
+Groq is optional. Set `GROQ_API_KEY` to enable it. Leave it unset to use provider routing with deterministic ranking. `GROQ_ENABLED` and `AI_ROUTE_RANKING_ENABLED` default to enabled; setting either to `false` disables Groq comparison. SMTP settings are required for registration and password recovery email delivery. Configure `PASSWORD_RECOVERY_SECRET` for recovery; see [password recovery setup and verification](docs/password-recovery.md).
 
 For Cloudflare Quick Tunnel and automatic mobile discovery, see [the tunnel setup guide](backend/tunnel-discovery/README.md).
 

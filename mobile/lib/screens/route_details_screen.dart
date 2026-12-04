@@ -8,6 +8,7 @@ import '../models/route_model.dart';
 import '../widgets/status_badge.dart';
 import '../widgets/metric_tile.dart';
 import '../widgets/route_map_widget.dart';
+import '../widgets/routes/route_comparison_banner.dart';
 import '../services/unit_preferences.dart';
 
 class RouteDetailsScreen extends StatelessWidget {
@@ -96,8 +97,10 @@ class RouteDetailsScreen extends StatelessWidget {
                           ),
                         ),
                         StatusBadge(
-                          text: route.rankingSource == 'ai_assisted'
-                              ? 'AI-assisted ranking'
+                          text: route.usesAiComparison
+                              ? route.isTopRecommendation
+                                  ? '#1 Recommended'
+                                  : 'AI comparison'
                               : 'Fallback ranking',
                           color: Theme.of(context).colorScheme.onSurface,
                           icon: Icons.straighten,
@@ -105,6 +108,10 @@ class RouteDetailsScreen extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 8),
+                    if (route.overallInsight case final insight?) ...[
+                      RouteComparisonBanner(insight: insight),
+                      const SizedBox(height: AppSpacing.sm),
+                    ],
 
                     // Ranking details
                     Container(
@@ -114,7 +121,7 @@ class RouteDetailsScreen extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                       ),
                       child: Text(
-                        '${route.rankingSource == 'ai_assisted' ? 'AI-assisted ranking' : 'Deterministic fallback ranking'}: ${route.reasoning}',
+                        '${route.usesAiComparison ? 'AI comparison' : 'Deterministic fallback ranking'}: ${route.reasoning}',
                         style: TextStyle(
                           fontSize: 13,
                           color: Theme.of(context).colorScheme.onSurface,

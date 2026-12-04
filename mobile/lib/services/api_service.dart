@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../models/route_model.dart';
 import '../models/activity_model.dart';
+import 'api_transport.dart';
+import 'profile_api.dart';
 
 class AuthenticationRequiredException implements Exception {
   const AuthenticationRequiredException();
@@ -19,60 +21,8 @@ class ApiService {
   /// Successful server-side saves/deletes invalidate weekly leaderboard data.
   static final activityRevision = ValueNotifier<int>(0);
   static const _localActivitiesKey = 'guestActivities';
-  static String? _profileEtag;
 
   static String get baseUrl => ApiConfig.baseUrl;
-
-  static void clearProfileCache() {
-    _profileEtag = null;
-  }
-
-  static void _rememberProfileVersion(http.Response response) {
-    _profileEtag = response.headers['etag'] ?? _profileEtag;
-  }
-
-  static Future<String?> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('token');
-  }
-
-  static Future<Map<String, String>> _headers() async {
-    final token = await _getToken();
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-    };
-    if (token != null && token.isNotEmpty) {
-      headers['Authorization'] = 'Bearer $token';
-    }
-    return headers;
-  }
-
-  static String _responseMessage(http.Response response, String fallback) {
-    try {
-      final data = jsonDecode(response.body);
-      if (data is Map && data['message'] is String) {
-        final details = <String>[data['message'] as String];
-        if (data['suggestions'] is List) {
-          final suggestions = (data['suggestions'] as List)
-              .whereType<String>()
-              .where((suggestion) => suggestion.trim().isNotEmpty)
-              .toList();
-          if (suggestions.isNotEmpty) {
-            details.add('Suggestions: ${suggestions.join('; ')}');
-          }
-        }
-        if (data['preferencesNotInterpreted'] == true) {
-          details.add(
-              'Additional notes could not be applied; selected route switches were used.');
-        }
-        return details.join('\n');
-      }
-    } on FormatException {
-      // Use the status code when the server did not return JSON.
-    }
-    return '$fallback (HTTP ${response.statusCode})';
-  }
 
   static Future<List<ActivityModel>> _getLocalActivities() async {
     final prefs = await SharedPreferences.getInstance();
@@ -93,7 +43,7 @@ class ApiService {
     required double longitude,
     String? additionalNotes,
   }) async {
-    final headers = await _headers();
+    final headers = await ApiTransport.headers();
     late final http.Response response;
     try {
       response = await ApiConfig.send(
@@ -141,7 +91,8 @@ class ApiService {
           final preferenceNotices = <String>[];
           if (additionalNotes != null &&
               additionalNotes.trim().isNotEmpty &&
-              meta['notesInterpreted'] != true) {
+              meta['notesInterpreted'] != true &&
+              meta['rankingSource'] != 'groq') {
             preferenceNotices.add(
                 'Additional notes could not be interpreted; selected route switches were used.');
           }
@@ -157,6 +108,12 @@ class ApiService {
                     'maximumDistanceDeviationKm':
                         meta['maximumDistanceDeviationKm'],
                     'closeCandidateAvailable': meta['closeCandidateAvailable'],
+                    'overallInsight': r['overallInsight'] ??
+                        meta['overallInsight'] ??
+                        r['comparisonInsight'] ??
+                        meta['comparisonInsight'],
+                    'rankingSource':
+                        r['rankingSource'] ?? meta['rankingSource'],
                     'preferenceNotice': preferenceNotice,
                   }))
               .toList();
@@ -169,152 +126,35 @@ class ApiService {
           'The route service returned an invalid response. Please retry.');
     }
 
-    throw Exception(_responseMessage(response, 'Failed to generate routes'));
+    throw Exception(
+        ApiTransport.responseMessage(response, 'Failed to generate routes'));
   }
 
-  static Future<Map<String, dynamic>> getProfile() async {
-    final token = await _getToken();
-    if (token == null || token.isEmpty) {
-      return {'heightCm': null, 'weightKg': null};
-    }
+  static void clearProfileCache() => ProfileApi.clearProfileCache();
 
-    final response = await ApiConfig.send(
-      '/auth/profile',
-      (uri) async => http.get(
-        uri,
-        headers: await _headers(),
-      ),
-      timeout: const Duration(seconds: 20),
-    );
-    if (response.statusCode == 200) _rememberProfileVersion(response);
-    if (response.statusCode != 200) {
-      throw Exception(
-          _responseMessage(response, 'Failed to load profile measurements'));
-    }
-    final data = jsonDecode(response.body);
-    if (data is! Map || data['success'] != true || data['profile'] is! Map) {
-      throw Exception('The server returned an invalid profile response');
-    }
-    return Map<String, dynamic>.from(data['profile'] as Map);
-  }
+  static Future<Map<String, dynamic>> getProfile() => ProfileApi.getProfile();
 
-  static Future<Map<String, dynamic>?> refreshProfileIfChanged() async {
-    final token = await _getToken();
-    if (token == null || token.isEmpty) return null;
-
-    final headers = await _headers();
-    if (_profileEtag != null) {
-      headers['If-None-Match'] = _profileEtag!;
-    }
-    final response = await ApiConfig.send(
-      '/auth/profile',
-      (uri) => http.get(uri, headers: headers),
-      timeout: const Duration(seconds: 20),
-    );
-    if (response.statusCode == 304) return null;
-    if (response.statusCode != 200) {
-      throw Exception(_responseMessage(response, 'Failed to refresh profile'));
-    }
-    _rememberProfileVersion(response);
-    final data = jsonDecode(response.body);
-    if (data is! Map || data['success'] != true || data['profile'] is! Map) {
-      throw Exception('The server returned an invalid profile response');
-    }
-    return Map<String, dynamic>.from(data['profile'] as Map);
-  }
+  static Future<Map<String, dynamic>?> refreshProfileIfChanged() =>
+      ProfileApi.refreshProfileIfChanged();
 
   static Future<Map<String, dynamic>> updateProfile({
     required double? heightCm,
     required double? weightKg,
-  }) async {
-    final token = await _getToken();
-    if (token == null || token.isEmpty) {
-      throw Exception('Sign in to save profile measurements.');
-    }
+  }) =>
+      ProfileApi.updateProfile(heightCm: heightCm, weightKg: weightKg);
 
-    final response = await ApiConfig.send(
-      '/auth/profile',
-      (uri) async => http.patch(
-        uri,
-        headers: await _headers(),
-        body: jsonEncode({'heightCm': heightCm, 'weightKg': weightKg}),
-      ),
-      timeout: const Duration(seconds: 20),
-    );
-    if (response.statusCode == 200) _rememberProfileVersion(response);
-    if (response.statusCode != 200) {
-      throw Exception(
-          _responseMessage(response, 'Failed to save profile measurements'));
-    }
-    final data = jsonDecode(response.body);
-    if (data is! Map || data['success'] != true || data['profile'] is! Map) {
-      throw Exception('The server returned an invalid profile response');
-    }
-    return Map<String, dynamic>.from(data['profile'] as Map);
-  }
+  static Future<Map<String, dynamic>> updateProfileName(String name) =>
+      ProfileApi.updateProfileName(name);
 
-  static Future<Map<String, dynamic>> updateProfileName(String name) async {
-    final token = await _getToken();
-    if (token == null || token.isEmpty) {
-      throw Exception('Sign in to save your profile name.');
-    }
-
-    final response = await ApiConfig.send(
-      '/auth/profile',
-      (uri) async => http.patch(
-        uri,
-        headers: await _headers(),
-        body: jsonEncode({'name': name}),
-      ),
-      timeout: const Duration(seconds: 20),
-    );
-    if (response.statusCode == 200) _rememberProfileVersion(response);
-    if (response.statusCode != 200) {
-      throw Exception(
-          _responseMessage(response, 'Failed to save profile name'));
-    }
-    final data = jsonDecode(response.body);
-    if (data is! Map || data['success'] != true || data['profile'] is! Map) {
-      throw Exception('The server returned an invalid profile response');
-    }
-    return Map<String, dynamic>.from(data['profile'] as Map);
-  }
-
-  static Future<Map<String, dynamic>> updateProfilePhoto(
-    String photoData,
-  ) async {
-    final token = await _getToken();
-    if (token == null || token.isEmpty) {
-      throw Exception('Sign in to save your profile photo.');
-    }
-
-    final response = await ApiConfig.send(
-      '/auth/profile',
-      (uri) async => http.patch(
-        uri,
-        headers: await _headers(),
-        body: jsonEncode({'photoData': photoData}),
-      ),
-      timeout: const Duration(seconds: 30),
-    );
-    if (response.statusCode == 200) _rememberProfileVersion(response);
-    if (response.statusCode != 200) {
-      throw Exception(
-          _responseMessage(response, 'Failed to save profile photo'));
-    }
-    final data = jsonDecode(response.body);
-    if (data is! Map || data['success'] != true || data['profile'] is! Map) {
-      throw Exception('The server returned an invalid profile response');
-    }
-    return Map<String, dynamic>.from(data['profile'] as Map);
-  }
+  static Future<Map<String, dynamic>> updateProfilePhoto(String photoData) =>
+      ProfileApi.updateProfilePhoto(photoData);
 
   /// Save route to backend
   static Future<bool> saveRoute(PathRoute route) async {
-    final token = await _getToken();
+    final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return false;
 
-    final headers = await _headers();
+    final headers = await ApiTransport.headers();
     final response = await ApiConfig.send(
       '/routes',
       (uri) => http.post(
@@ -334,18 +174,18 @@ class ApiService {
 
   /// Get user's saved activities
   static Future<List<ActivityModel>> getActivities() async {
-    final token = await _getToken();
+    final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return _getLocalActivities();
 
-    final headers = await _headers();
+    final headers = await ApiTransport.headers();
     final response = await ApiConfig.send(
       '/activities',
       (uri) => http.get(uri, headers: headers),
     );
 
     if (response.statusCode != 200) {
-      throw Exception(
-          _responseMessage(response, 'Failed to load activity history'));
+      throw Exception(ApiTransport.responseMessage(
+          response, 'Failed to load activity history'));
     }
 
     final data = jsonDecode(response.body);
@@ -359,7 +199,7 @@ class ApiService {
 
   static Future<Map<String, dynamic>> getWeeklyLeaderboard(
       {String? activityType}) async {
-    final token = await _getToken();
+    final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) {
       throw const AuthenticationRequiredException();
     }
@@ -370,7 +210,7 @@ class ApiService {
         activityType == null
             ? uri
             : uri.replace(queryParameters: {'activityType': activityType}),
-        headers: await _headers(),
+        headers: await ApiTransport.headers(),
       ),
       timeout: const Duration(seconds: 20),
     );
@@ -378,7 +218,8 @@ class ApiService {
       throw const AuthenticationRequiredException();
     }
     if (response.statusCode != 200) {
-      throw Exception(_responseMessage(response, 'Failed to load leaderboard'));
+      throw Exception(
+          ApiTransport.responseMessage(response, 'Failed to load leaderboard'));
     }
 
     final data = jsonDecode(response.body);
@@ -390,10 +231,10 @@ class ApiService {
 
   /// Get single activity by ID
   static Future<ActivityModel?> getActivity(String id) async {
-    final token = await _getToken();
+    final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return null;
 
-    final headers = await _headers();
+    final headers = await ApiTransport.headers();
     final response = await ApiConfig.send(
       '/activities/$id',
       (uri) => http.get(uri, headers: headers),
@@ -421,10 +262,10 @@ class ApiService {
       return true;
     }
 
-    final token = await _getToken();
+    final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return false;
 
-    final headers = await _headers();
+    final headers = await ApiTransport.headers();
     final response = await ApiConfig.send(
       '/activities/$id',
       (uri) => http.delete(uri, headers: headers),
@@ -458,7 +299,7 @@ class ApiService {
     required DateTime completedAt,
     List<Map<String, dynamic>>? gpsData,
   }) async {
-    final token = await _getToken();
+    final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) {
       final prefs = await SharedPreferences.getInstance();
       final activities = prefs.getStringList(_localActivitiesKey) ?? [];
@@ -499,7 +340,7 @@ class ApiService {
       return {'success': true, 'localOnly': true};
     }
 
-    final headers = await _headers();
+    final headers = await ApiTransport.headers();
     final response = await ApiConfig.send(
       '/activities',
       (uri) => http.post(
@@ -555,7 +396,8 @@ class ApiService {
     }
     return {
       'success': false,
-      'message': _responseMessage(response, 'Failed to save activity'),
+      'message':
+          ApiTransport.responseMessage(response, 'Failed to save activity'),
     };
   }
 }

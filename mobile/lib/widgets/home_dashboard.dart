@@ -8,6 +8,8 @@ import 'section_heading.dart';
 import 'karipa_logo.dart';
 import 'main_navigation_bar.dart';
 import 'main_tab_scope.dart';
+import 'home/home_panel.dart';
+export 'home/home_recent_activity_card.dart';
 
 /// Home presentation only. The screen owns fetching, totals and navigation.
 class HomeDashboard extends StatelessWidget {
@@ -242,7 +244,7 @@ class _HomeStats extends StatelessWidget {
     final caloriesAvailable = calories != 'Unavailable';
 
     return DecoratedBox(
-      decoration: _homePanel(context),
+      decoration: homePanel(context),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
             AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.xs),
@@ -286,7 +288,7 @@ class _HomeStats extends StatelessWidget {
               );
             }),
             const SizedBox(height: AppSpacing.md),
-            Divider(height: 1, color: _homeBoundary(scheme)),
+            Divider(height: 1, color: homeBoundary(scheme)),
             ExpansionTile(
               minTileHeight: AppSizes.touchTarget,
               tilePadding: EdgeInsets.zero,
@@ -389,117 +391,6 @@ class _HomeEmptyHistory extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-Color _homeBoundary(ColorScheme scheme) =>
-    Color.alphaBlend(scheme.onSurface.withValues(alpha: 0.16), scheme.surface);
-
-BoxDecoration _homePanel(BuildContext context) {
-  final theme = Theme.of(context);
-  final scheme = theme.colorScheme;
-  return BoxDecoration(
-    color: theme.brightness == Brightness.light
-        ? scheme.surface
-        : scheme.surfaceContainer,
-    border: Border.all(color: _homeBoundary(scheme)),
-    borderRadius: BorderRadius.circular(AppRadii.panel),
-  );
-}
-
-/// Formatted values and the original navigation closure come from HomeScreen.
-class HomeRecentActivityCard extends StatelessWidget {
-  final String activity;
-  final IconData icon;
-  final String date;
-  final String distance;
-  final String duration;
-  final String calories;
-  final VoidCallback onTap;
-
-  const HomeRecentActivityCard(
-      {super.key,
-      required this.activity,
-      required this.icon,
-      required this.date,
-      required this.distance,
-      required this.duration,
-      required this.calories,
-      required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final units = context.watch<UnitPreferences>();
-    final panel = _homePanel(context);
-    final activityName = activity.isEmpty
-        ? 'Activity'
-        : activity[0].toUpperCase() + activity.substring(1).toLowerCase();
-    final calorieText = calories == 'Unavailable'
-        ? 'Calorie estimate unavailable'
-        : 'Est. $calories kcal';
-    final muted =
-        theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
-    final metric = theme.textTheme.labelLarge
-        ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
-
-    return Semantics(
-      button: true,
-      label:
-          '$activityName, $date, $distance ${units.distanceUnit}, duration $duration, $calorieText',
-      child: Material(
-        color: panel.color,
-        shape: RoundedRectangleBorder(
-            borderRadius: panel.borderRadius!, side: panel.border!.top),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadii.panel),
-          onTap: onTap,
-          child: ExcludeSemantics(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Row(
-                children: [
-                  Icon(icon, color: scheme.onSurface),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: AppSpacing.sm,
-                          runSpacing: AppSpacing.xs,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(activityName,
-                                style: theme.textTheme.titleSmall),
-                            Text(date, style: muted),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Wrap(
-                          spacing: AppSpacing.md,
-                          runSpacing: AppSpacing.xs,
-                          children: [
-                            Text('$distance ${units.distanceUnit}',
-                                style: metric),
-                            Text(duration, style: metric),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(calorieText, style: muted),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
-                ],
-              ),
-            ),
-          ),
-        ),
       ),
     );
   }

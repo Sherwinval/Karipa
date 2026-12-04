@@ -8,6 +8,7 @@ import '../services/unit_preferences.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/route_browsing_card.dart';
 import '../widgets/route_map_widget.dart';
+import '../widgets/routes/route_comparison_banner.dart';
 import 'route_presentation.dart';
 
 class RecommendedRoutesScreen extends StatelessWidget {
@@ -131,6 +132,10 @@ class _RouteSummary extends StatelessWidget {
             style: theme.textTheme.bodyMedium
                 ?.copyWith(color: colors.onSurfaceVariant),
           ),
+          if (firstRoute?.overallInsight case final insight?) ...[
+            const SizedBox(height: AppSpacing.md),
+            RouteComparisonBanner(insight: insight),
+          ],
           if (warnings.isNotEmpty) ...[
             const SizedBox(height: AppSpacing.md),
             DecoratedBox(
@@ -170,8 +175,8 @@ class _RouteSummary extends StatelessWidget {
                   const SizedBox(height: AppSpacing.sm),
                 ],
                 Text(
-                  firstRoute?.rankingSource == 'ai_assisted'
-                      ? 'AI ranks the closest available options using distance and your preferences.'
+                  firstRoute?.usesAiComparison == true
+                      ? 'AI compares the available routes against your preferences, notes, distance target, and route shape.'
                       : 'Deterministic ranking was used. Route validity and actual distance take priority.',
                   style: theme.textTheme.bodySmall,
                 ),
@@ -252,12 +257,14 @@ class _RouteCard extends StatelessWidget {
         if (route.isTopRecommendation) ...[
           const SizedBox(height: AppSpacing.sm),
           Text(
-            route.rankingSource == 'ai_assisted'
-                ? 'AI-assisted recommendation'
-                : 'Recommended',
+            route.usesAiComparison ? '#1 Recommended' : 'Recommended',
             style: theme.textTheme.labelMedium
                 ?.copyWith(color: colors.onSurfaceVariant),
           ),
+        ],
+        if (route.reasoning.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(route.reasoning, style: supportingText),
         ],
       ],
     );

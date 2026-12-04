@@ -1,0 +1,119 @@
+Karipa primary Groq route comparison
+Date: 2026-12-05 (Asia/Taipei)
+
+Behavior
+
+Groq now compares the full validated pool of up to five distinct provider routes
+before any deterministic scoring. Its validated order directly determines rank,
+the recommended route, and each comparative explanation. Deterministic scoring
+runs only when comparison is disabled, unconfigured, unavailable, timed out,
+or invalid. A test spies on the fallback scorer to verify it is not called on
+a successful Groq comparison.
+
+The generator's provider routing, distance/geometry validation, and candidate
+construction are unchanged. Ranking no longer drops candidates using a second
+accuracy-based selection or presorts them by deterministic scores. Geometry,
+provider distance, and duration are copied from validated candidates, never
+from model output.
+
+Groq receives activity, target distance, all five effective switches, explicit
+user switches, raw notes, parsed flags when available, and grounded candidate
+facts: ID, provider, distance/deviation, duration, loop status, measured retrace
+ratio, applied preference/costing metadata, calibration/distance method, fallback
+notes, and available road-feature ratios. No coordinates or baseline score are
+sent. The prompt distinguishes applied costing from verified road properties
+and does not promise that qualitative requests such as shade can be verified.
+Explicit user switches continue to override conflicting parsed notes.
+
+Output uses rankedIds, overallInsight, and routeReasons ({routeId, reason}[]).
+Zod validates the strict shape, and candidate-aware refinement requires every
+ID exactly once in both the order and reasons. Additional geometry/metric fields,
+unknown IDs, omissions, duplicates, and blank explanations are rejected. When
+preferLoop is true, any non-loop preceding any valid loop rejects the whole
+comparison and invokes fallback. Fallback also keeps every loop ahead of every
+non-loop. The original rankCandidateRoutes entry point remains available.
+
+Configuration and timing
+
+GROQ_ENABLED and AI_ROUTE_RANKING_ENABLED default to enabled in runtime checks
+and are explicitly true in backend/.env.example. Setting either to false, or
+omitting GROQ_API_KEY, uses fallback. The actual backend/.env was not edited.
+
+Comparison has a 4500 ms total budget, including response-body reading and one
+retry after 200 ms for transient network/5xx errors. Retries receive only the
+remaining budget; retry delay cannot extend the deadline. Authentication errors,
+429 responses, invalid output, and timeouts are not retried. Tests also cover
+providers ignoring abort, stalled response bodies, and late failures leaving
+no pending retry. Other existing AI operations retain their own configured
+timeouts/retry counts; transport now bounds their response bodies too.
+
+API and Flutter
+
+POST /api/routes/generate returns rankingSource: "groq" on successful comparison
+and "deterministic_fallback" on fallback. Route-level overallInsight/reasoning
+and meta.overallInsight accompany the final ranks and meta.rankedIds. Existing
+comparisonInsight and distanceInsight aliases remain. Existing internal Groq
+evaluation aliases remain for source-compatible callers.
+
+Groq supplies an order rather than a numeric suitability score. To retain the
+legacy numeric field without running the deterministic scorer on the Groq path,
+score is 0 for Groq results. Use rank, isTopRecommendation, matchLabel, and
+rankingSource for interpretation. Fallback retains its numeric scoring.
+
+Flutter parses and preserves overallInsight and ranking metadata, including
+meta-level summary/source fallback. Stored ai_assisted routes remain supported.
+Route selection and details show a prominent comparison banner, #1 Recommended
+on the AI winner, and comparative route reasons. Notes are not incorrectly
+reported as unused when comparison succeeds despite preference parsing failure.
+Navigation, geometry rendering, recording, and persistence flows are retained.
+This task did not add a notes input to the existing mobile planning screen;
+the backend and mobile API method already accept additionalNotes.
+
+Modules
+
+- routeRankingService.ts: validation, primary comparison, output mapping, fallback.
+- routeRankingFallback.ts: deterministic scoring and fallback explanations.
+- groqComparison.ts: comparative prompt, ID/loop validation, timeout constant.
+- groqService.ts / groqSchemas.ts / groqClient.ts / groqTypes.ts: request,
+  structured contract, bounded transport, and compatible types.
+- routes.ts: explicit/parsed intent context and comparison API metadata.
+- route_comparison_banner.dart: shared summary presentation.
+- route_model.dart / api_service.dart: comparison parsing/serialization.
+- recommended_routes_screen.dart / route_details_screen.dart: visible results.
+
+Validation
+
+- npm.cmd run build: passed.
+- Focused Vitest routing/comparison/Groq/accuracy suites: 71 passed.
+- Full npm.cmd test: 193 passed, 2 skipped, 4 failed. The same existing
+  database-dependent api.test.ts failures remain: register/verify/login,
+  generate authenticated routes, save/retrieve routes, and activity CRUD.
+  Registration cannot reach the configured external database, and subsequent
+  requests fail authentication. No test network escalation was attempted.
+- Added 21 routeComparison.test.ts cases and one endpoint integration case.
+  Updated existing Groq/route tests for the new contract, enable switch, and
+  deadline. Existing tests were not skipped or weakened to hide failures.
+- flutter analyze --no-pub: the same 12 pre-existing informational diagnostics,
+  no new diagnostics. The command exits 1 because infos are fatal by default.
+- flutter test --no-pub --reporter expanded: 454 passed, 6 skipped, 38 failed.
+  Verified every failing test name matches the established baseline: 36 route
+  browsing size/theme/text cases, the imperial disclosure case, and the map
+  details case, all in route_browsing_layout_test.dart. Existing issues include
+  details-panel overflow and stale route-details expectations. Added nine passing
+  model/API/widget tests, including widths 320/390 and 100%/200% text. Updated
+  existing tests that expected the now-prominent summary/reasons to be hidden;
+  disclosure assertions remain scoped to the disclosure.
+- Physical line-count audit: 109 production TS/Dart/launcher files, none >= 500.
+  The largest file remains mobile/lib/theme/app_theme.dart at 483 lines.
+- Resolved 289 static relative imports/exports/parts across source, scripts,
+  worker, and mobile tests: zero missing targets.
+- git diff --check passed; changed Dart files are formatted.
+
+The earlier repository cleanup changes remain in the worktree. No actual .env,
+database schema/migration, dependency, lockfile, native, or recording changes
+were made in this task. Build-generated tracked output is restored and new
+generated files removed from the change set; run npm run build before starting
+the compiled server. npm run dev runs the updated TypeScript source directly.
+No live Groq, device, GPS, Android/iOS build, or remote database validation was
+performed. Mocked regression coverage and compilation do not establish every
+external-service or device runtime path.

@@ -63,14 +63,19 @@ void main() {
           expect(find.text('4.10 km · Est. 49 min'), findsOneWidget);
           expect(
               find.text('0.10 km above your 4.00 km target'), findsOneWidget);
-          expect(find.text(_reasoning), findsNothing);
+          expect(find.text(_reasoning), findsOneWidget);
           expect(find.text('Loop constraint relaxed.'), findsOneWidget);
           expect(find.text('Running'), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.scrollUntilVisible(
               find.text('How routes are ranked'), -120);
           await _tap(tester, find.text('How routes are ranked'));
-          expect(find.text(_reasoning), findsOneWidget);
+          expect(
+              find.descendant(
+                  of: find
+                      .byKey(const PageStorageKey('route-ranking-disclosure')),
+                  matching: find.text(_reasoning)),
+              findsOneWidget);
           await _tap(tester, find.text('How routes are ranked'));
           await tester.scrollUntilVisible(view, 120);
           await _tap(tester, view);
@@ -102,11 +107,16 @@ void main() {
           expect(
               find.text('0.10 km above your 4.00 km target'), findsOneWidget);
           expect(find.text(_technicalName), findsNothing);
-          expect(find.text(_reasoning), findsNothing);
+          expect(find.text(_reasoning), findsOneWidget);
           await tester.scrollUntilVisible(
               find.text('How routes are ranked'), -120);
           await _tap(tester, find.text('How routes are ranked'));
-          expect(find.text(_reasoning), findsOneWidget);
+          expect(
+              find.descendant(
+                  of: find
+                      .byKey(const PageStorageKey('route-ranking-disclosure')),
+                  matching: find.text(_reasoning)),
+              findsOneWidget);
           await _tap(tester, find.text('How routes are ranked'));
           expect(tester.takeException(), isNull);
 
@@ -250,13 +260,17 @@ void main() {
       expect(find.textContaining(RegExp('^Running.*7[.]5 km target')),
           findsOneWidget);
       expect(find.text(note), findsWidgets);
-      expect(find.text(insight), findsNothing);
-      await _tap(tester, find.text('How routes are ranked'));
       expect(find.text(insight), findsOneWidget);
+      await _tap(tester, find.text('How routes are ranked'));
+      final disclosure =
+          find.byKey(const PageStorageKey('route-ranking-disclosure'));
+      expect(find.descendant(of: disclosure, matching: find.text(insight)),
+          findsOneWidget);
       for (var index = 0; index < count; index++) {
-        await tester.scrollUntilVisible(
-            find.text('Reason for option $index'), 120);
-        expect(find.text('Reason for option $index'), findsOneWidget);
+        final explanation = find.descendant(
+            of: disclosure, matching: find.text('Reason for option $index'));
+        await tester.scrollUntilVisible(explanation, 120);
+        expect(explanation, findsOneWidget);
       }
       expect(find.byType(SnackBar), findsNothing);
       expect(tester.takeException(), isNull);
@@ -296,7 +310,7 @@ void main() {
       });
       await _pumpRoutes(tester, routes: [route], activity: 'jogging');
       await _tap(tester, find.text('How routes are ranked'));
-      expect(find.textContaining('AI ranks the closest available options'),
+      expect(find.textContaining('AI compares the available routes'),
           findsOneWidget);
       expect(
           find.text(

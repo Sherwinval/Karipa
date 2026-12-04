@@ -49,7 +49,7 @@ SDK: Flutter **3.47.7 stable**, Dart **3.13.5**, DevTools **2.60.0**. Commands r
 
 The smoke test pumps the splash once. `SplashScreen._checkSession` schedules a 1.6-second delayed callback, which remains pending when the test finishes. Only the test name and text expectation were changed; lifecycle/test-harness repairs need a separate scoped task. Do not present this test run as passing.
 
-Analyzer findings concern `withOpacity`, `Switch.activeColor`, const opportunities, and one field that could be final. The tracked `mobile/flutter_analyze.txt` is an older snapshot and is not the current check result. No new diagnostic category or test failure was observed in this change.
+Analyzer findings concern `withOpacity`, `Switch.activeColor`, const opportunities, and one field that could be final. No new diagnostic category or test failure was observed in this change.
 
 The first restricted doctor invocation stalled on the SDK cache lock and was stopped; checks were rerun with approval for SDK-cache access outside the project. This is a tooling-access limitation, not an app regression. No Android/iOS build, running-device check, visual screenshot, or end-to-end backend check was performed. Native launcher/display behavior requires a later full rebuild on supported devices.
 
