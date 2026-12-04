@@ -6,7 +6,8 @@ import 'package:http/testing.dart';
 import 'package:karipa/config/api_config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const discoveryEndpoint = String.fromEnvironment('API_DISCOVERY_URL');
+const discoveryEndpoint = String.fromEnvironment('API_DISCOVERY_URL',
+    defaultValue: ApiConfig.defaultDiscoveryUrl);
 String get cachedBaseUrlKey =>
     'discoveredApiBaseUrl:${Uri.encodeComponent(discoveryEndpoint)}';
 

@@ -200,7 +200,7 @@ test('reports registration independently of URL detection', () => {
   assert.equal(registered, true);
 });
 
-test('bounds stalled health checks and permits publication only after registration', async () => {
+test('does not publish a registered tunnel whose public health checks fail', async () => {
   const originalFetch = globalThis.fetch;
   let requests = 0;
   globalThis.fetch = (_url, options) => new Promise((_, reject) => {
@@ -212,7 +212,7 @@ test('bounds stalled health checks and permits publication only after registrati
   try {
     const ready = await waitForTunnelHealth('https://new.trycloudflare.com',
       () => true, () => false, 4, 0, () => true, 5);
-    assert.equal(ready, true);
+    assert.equal(ready, false);
     assert.equal(requests, 4);
     let publishedUrl;
     globalThis.fetch = async (_endpoint, options) => {
@@ -223,7 +223,7 @@ test('bounds stalled health checks and permits publication only after registrati
       { endpoint: 'https://discovery.example/api/tunnel', token: 'test-token' },
       'https://new.trycloudflare.com',
     );
-    assert.equal(publishedUrl, 'https://new.trycloudflare.com');
+    assert.equal(publishedUrl, undefined);
     globalThis.fetch = (_url, options) => new Promise((_, reject) => {
       options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
     });

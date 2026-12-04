@@ -81,10 +81,6 @@ export async function waitForTunnelHealth(
       await delay(retryDelayMilliseconds);
     }
   }
-  if (isRegistered() && isCurrentTunnel() && !isShuttingDown()) {
-    console.warn('TUNNEL STATUS: Cloudflare registered the tunnel, but local health checks failed (possibly cached DNS NXDOMAIN). Publishing the URL after the retry grace period; public reachability is unverified.');
-    return true;
-  }
   return false;
 }
 

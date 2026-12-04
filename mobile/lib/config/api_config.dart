@@ -8,7 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiConfig {
   static const _configuredBaseUrl = String.fromEnvironment('API_BASE_URL');
-  static const _discoveryUrl = String.fromEnvironment('API_DISCOVERY_URL');
+  static const defaultDiscoveryUrl =
+      'https://karipa-tunnel-discovery.valugaaaaa.workers.dev/api/tunnel';
+  static const _discoveryUrl = String.fromEnvironment('API_DISCOVERY_URL',
+      defaultValue: defaultDiscoveryUrl);
   static String get _cachedBaseUrlKey =>
       'discoveredApiBaseUrl:${Uri.encodeComponent(_discoveryUrl.trim())}';
   static const _discoveryTimeout = Duration(seconds: 6);

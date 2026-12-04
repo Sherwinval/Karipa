@@ -212,7 +212,6 @@ export async function runDevelopmentServer() {
   let shuttingDown = false;
   let tunnelUrl = null;
   let tunnelRegistered = false;
-  let healthRetriesExhausted = false;
   let urlWrite = Promise.resolve();
   let discoveryUpdate = Promise.resolve();
   let discoveryCleanup = Promise.resolve();
@@ -278,19 +277,10 @@ export async function runDevelopmentServer() {
         {
           onRegistered: () => {
             tunnelRegistered = true;
-            if (healthRetriesExhausted && tunnelUrl && !shuttingDown && discoveryConfiguration) {
-              healthRetriesExhausted = false;
-              console.warn('TUNNEL STATUS: Registration arrived after local health retries; publishing the URL with public reachability unverified.');
-              const url = tunnelUrl;
-              discoveryUpdate = updateDiscoveryUntilPublished(
-                discoveryConfiguration, url, () => tunnelUrl === url, () => shuttingDown,
-              );
-            }
           },
           onUrl: (url) => {
             if (tunnelUrl === url) return;
             tunnelUrl = url;
-            healthRetriesExhausted = false;
             console.log(`KARIPA PUBLIC API: ${url}`);
             console.log('TUNNEL STATUS: CONNECTING');
             urlWrite = writeFile(tunnelUrlFile, `${url}\n`, 'utf8').catch((error) => {
@@ -300,13 +290,13 @@ export async function runDevelopmentServer() {
               url,
               () => tunnelUrl === url,
               () => shuttingDown,
-              4,
-              1000,
+              60,
+              3000,
               () => tunnelRegistered,
             ).then(async (isHealthy) => {
               if (tunnelUrl !== url || shuttingDown) return;
               if (!isHealthy) {
-                healthRetriesExhausted = true;
+                console.error('TUNNEL STATUS: Public health checks failed. Check DNS and network access; the URL was not published.');
                 return;
               }
               if (!discoveryConfiguration) {
