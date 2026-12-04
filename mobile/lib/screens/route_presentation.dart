@@ -10,6 +10,22 @@ String routeActivityLabel(String activity) => activity.isEmpty
     ? 'Activity'
     : '${activity[0].toUpperCase()}${activity.substring(1).toLowerCase()}';
 
+IconData routeActivityIcon(String activity) => switch (activity.toLowerCase()) {
+      'walking' => Icons.directions_walk,
+      'cycling' => Icons.directions_bike,
+      _ => Icons.directions_run,
+    };
+
+String routeMetricsLabel(PathRoute route, UnitPreferences units) {
+  final distance = route.distanceKm > 0
+      ? units.formatDistance(route.distanceKm)
+      : 'Distance unavailable';
+  final time = route.durationSeconds > 0
+      ? 'Est. ${route.formattedDuration}'
+      : 'Time estimate unavailable';
+  return '$distance · $time';
+}
+
 String? routeShapeLabel(PathRoute route) {
   final isLoop = route.features['isLoop'];
   if (isLoop == true) return 'Loop';
@@ -68,7 +84,8 @@ double routePageInset(double width) => math.max(
       (width - AppSizes.contentMaxWidth) / 2,
     );
 
-AppBar routeAppBar(BuildContext context, String title, {Widget? action}) {
+AppBar routeAppBar(BuildContext context, String title,
+    {Widget? action, Color? backgroundColor}) {
   final theme = Theme.of(context);
   final titleStyle =
       theme.appBarTheme.titleTextStyle ?? theme.textTheme.titleLarge;
@@ -94,6 +111,8 @@ AppBar routeAppBar(BuildContext context, String title, {Widget? action}) {
   titleLayout.dispose();
 
   return AppBar(
+    backgroundColor: backgroundColor,
+    surfaceTintColor: backgroundColor,
     toolbarHeight: toolbarHeight,
     titleSpacing: titleSpacing,
     title: Text(title, softWrap: true, overflow: TextOverflow.visible),

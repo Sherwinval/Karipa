@@ -132,6 +132,46 @@ void resetView(WidgetTester tester) {
 }
 
 void main() {
+  for (final brightness in Brightness.values) {
+    testWidgets(
+        'Saved routes is a quiet shortcut inside Start activity ($brightness)',
+        (tester) async {
+      resetView(tester);
+      final observer = RouteRecorder();
+      await mountHome(tester,
+          guest: true, observer: observer, brightness: brightness);
+      await tester.pumpAndSettle();
+      final shortcut = find.widgetWithText(TextButton, 'Saved routes');
+      final panel = find
+          .ancestor(
+              of: find.text('Start activity'),
+              matching: find.byWidgetPredicate((widget) =>
+                  widget is DecoratedBox &&
+                  widget.decoration is BoxDecoration &&
+                  (widget.decoration as BoxDecoration).color ==
+                      KaripaPalette.navy))
+          .first;
+      expect(find.descendant(of: panel, matching: shortcut), findsOneWidget);
+      expect(find.byIcon(Icons.favorite_border), findsOneWidget);
+      expect(tester.getSize(shortcut).shortestSide, greaterThanOrEqualTo(48));
+      expect(tester.getRect(shortcut).top,
+          greaterThan(tester.getRect(find.text('Start activity')).bottom));
+      expect(tester.getRect(shortcut).bottom,
+          lessThan(tester.getRect(find.text('Your progress')).top));
+      expect(tester.getRect(find.text('Your progress')).top,
+          lessThan(tester.getRect(find.text('Recent activities')).top));
+      expect(
+          tester
+              .widget<TextButton>(shortcut)
+              .style
+              ?.foregroundColor
+              ?.resolve({}),
+          KaripaPalette.ivory);
+      await tester.tap(shortcut);
+      await tester.pumpAndSettle();
+      expect(observer.pushes.last.name, '/favorites');
+    });
+  }
   for (final width in [320.0, 360.0, 390.0, 430.0]) {
     for (final scale in [1.0, 1.5, 2.0]) {
       for (final state in ['populated', 'empty', 'loading']) {

@@ -6,7 +6,7 @@ import 'package:provider/provider.dart';
 import '../models/route_model.dart';
 import '../services/unit_preferences.dart';
 import '../theme/design_tokens.dart';
-import '../widgets/karipa_button.dart';
+import '../widgets/route_browsing_card.dart';
 import '../widgets/route_map_widget.dart';
 import 'route_presentation.dart';
 
@@ -44,7 +44,7 @@ class RecommendedRoutesScreen extends StatelessWidget {
                     activity: activity,
                     target: units.formatDistance(targetDistanceKm, decimals: 1),
                     count: routes.length,
-                    firstRoute: routes.firstOrNull,
+                    routes: routes,
                     units: units,
                     fallbackNotes: routes
                         .map((route) => route.generationNote)
@@ -88,7 +88,7 @@ class _RouteSummary extends StatelessWidget {
     required this.activity,
     required this.target,
     required this.count,
-    required this.firstRoute,
+    required this.routes,
     required this.units,
     required this.fallbackNotes,
   });
@@ -96,7 +96,8 @@ class _RouteSummary extends StatelessWidget {
   final String activity;
   final String target;
   final int count;
-  final PathRoute? firstRoute;
+  final List<PathRoute> routes;
+  PathRoute? get firstRoute => routes.firstOrNull;
   final UnitPreferences units;
   final List<String> fallbackNotes;
 
@@ -150,10 +151,6 @@ class _RouteSummary extends StatelessWidget {
               ),
             ),
           ],
-          if (firstRoute?.distanceInsight case final insight?) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Text(insight, style: theme.textTheme.bodyMedium),
-          ],
           const SizedBox(height: AppSpacing.xs),
           if (firstRoute != null)
             ExpansionTile(
@@ -168,6 +165,10 @@ class _RouteSummary extends StatelessWidget {
               title: Text('How routes are ranked',
                   style: theme.textTheme.labelLarge),
               children: [
+                if (firstRoute?.distanceInsight case final insight?) ...[
+                  Text(insight, style: theme.textTheme.bodySmall),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
                 Text(
                   firstRoute?.rankingSource == 'ai_assisted'
                       ? 'AI ranks the closest available options using distance and your preferences.'
@@ -185,6 +186,14 @@ class _RouteSummary extends StatelessWidget {
                     style: theme.textTheme.bodySmall,
                   ),
                 ],
+                for (final route in routes)
+                  if (route.reasoning.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.lg),
+                    Text(routeDisplayName(route),
+                        style: theme.textTheme.titleSmall),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(route.reasoning, style: theme.textTheme.bodySmall),
+                  ],
               ],
             ),
         ],
@@ -212,86 +221,45 @@ class _RouteCard extends StatelessWidget {
     final colors = theme.colorScheme;
     final supportingText =
         theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant);
-    final distance = units.formatDistance(route.distanceKm);
-    final time = route.durationSeconds > 0
-        ? 'Est. ${route.formattedDuration}'
-        : 'Time estimate unavailable';
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: BorderRadius.circular(AppRadii.panel),
-        border:
-            Border.all(color: colors.outlineVariant.withValues(alpha: 0.36)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (route.coordinates.isNotEmpty)
-              Semantics(
-                image: true,
-                label: 'Route map preview',
-                child: SizedBox(
-                  height: 152,
-                  child: RouteMapWidget(
-                    routePoints: route.coordinates,
-                    interactive: false,
-                    initialZoom: 13.8,
-                  ),
+    return RouteBrowsingCard(
+      name: routeDisplayName(route),
+      activity: routeActivityLabel(route.activityType),
+      activityIcon: routeActivityIcon(route.activityType),
+      metrics: routeMetricsLabel(route, units),
+      actions: FavoriteRouteButton(route: route),
+      onView: onView,
+      preview: route.coordinates.isNotEmpty
+          ? Semantics(
+              image: true,
+              label: 'Route map preview',
+              child: SizedBox(
+                height: 140,
+                child: RouteMapWidget(
+                  routePoints: route.coordinates,
+                  interactive: false,
+                  initialZoom: 13.8,
                 ),
-              )
-            else
-              Text('Map preview unavailable', style: supportingText),
-            const SizedBox(height: AppSpacing.lg),
-            Align(
-                alignment: Alignment.centerRight,
-                child: FavoriteRouteButton(route: route)),
-            Semantics(
-              header: true,
-              child: Text(routeDisplayName(route),
-                  style: theme.textTheme.titleMedium),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Text('$distance · $time', style: theme.textTheme.titleSmall),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              routeTargetComparison(route, units,
-                  requestedTargetKm: targetDistanceKm),
-              style: supportingText,
-            ),
-            if (route.generationNote case final note?) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.info_outline,
-                      size: 20, color: colors.onSurfaceVariant),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(child: Text(note, style: supportingText)),
-                ],
               ),
-            ],
-            if (route.reasoning.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Text(route.reasoning, style: supportingText),
-            ],
-            if (route.isTopRecommendation) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                route.rankingSource == 'ai_assisted'
-                    ? 'AI-assisted recommendation'
-                    : 'Recommended',
-                style: theme.textTheme.labelMedium
-                    ?.copyWith(color: colors.onSurfaceVariant),
-              ),
-            ],
-            const SizedBox(height: AppSpacing.md),
-            KaripaButton.secondary(label: 'View route', onPressed: onView),
-          ],
+            )
+          : Text('Map preview unavailable', style: supportingText),
+      details: [
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          routeTargetComparison(route, units,
+              requestedTargetKm: targetDistanceKm),
+          style: supportingText,
         ),
-      ),
+        if (route.isTopRecommendation) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            route.rankingSource == 'ai_assisted'
+                ? 'AI-assisted recommendation'
+                : 'Recommended',
+            style: theme.textTheme.labelMedium
+                ?.copyWith(color: colors.onSurfaceVariant),
+          ),
+        ],
+      ],
     );
   }
 }

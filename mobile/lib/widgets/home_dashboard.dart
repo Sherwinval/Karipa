@@ -98,13 +98,6 @@ class HomeDashboard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _HomeStart(userName: userName, onStart: onStartActivity),
-                      const SizedBox(height: AppSpacing.sm),
-                      OutlinedButton.icon(
-                        onPressed: () =>
-                            Navigator.pushNamed(context, '/favorites'),
-                        icon: const Icon(Icons.favorite_border),
-                        label: const Text('Favorites'),
-                      ),
                       const SizedBox(height: AppSpacing.xl),
                       Wrap(
                         alignment: WrapAlignment.spaceBetween,
@@ -209,6 +202,15 @@ class _HomeStart extends StatelessWidget {
                 label: 'Start activity',
                 icon: Icons.arrow_outward,
                 onPressed: onStart),
+            const SizedBox(height: AppSpacing.sm),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                  foregroundColor: KaripaPalette.ivory,
+                  minimumSize: const Size(48, 48)),
+              onPressed: () => Navigator.pushNamed(context, '/favorites'),
+              icon: const Icon(Icons.favorite_border),
+              label: const Text('Saved routes', textAlign: TextAlign.center),
+            ),
           ],
         ),
       ),

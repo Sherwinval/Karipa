@@ -16,7 +16,7 @@ class FavoriteRouteButton extends StatelessWidget {
     return Semantics(
       toggled: selected,
       child: IconButton(
-        tooltip: selected ? 'Remove from favorites' : 'Add to favorites',
+        tooltip: selected ? 'Remove from saved routes' : 'Save route',
         color: selected ? KaripaPalette.coral : null,
         icon: Icon(selected ? Icons.favorite : Icons.favorite_border),
         onPressed: favorites == null ||
@@ -31,13 +31,13 @@ class FavoriteRouteButton extends StatelessWidget {
                   if (!context.mounted) return;
                   messenger.showSnackBar(SnackBar(
                       content: Text(selected
-                          ? 'Route removed from favorites'
-                          : 'Route added to favorites')));
+                          ? 'Route removed from saved routes'
+                          : 'Route saved')));
                 } catch (_) {
                   if (!context.mounted) return;
                   messenger.showSnackBar(const SnackBar(
                       content: Text(
-                          'Could not update favorites. Please try again.')));
+                          'Could not update saved routes. Please try again.')));
                 }
               },
       ),

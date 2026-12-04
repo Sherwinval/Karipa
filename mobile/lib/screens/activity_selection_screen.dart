@@ -16,20 +16,22 @@ class ActivitySelectionScreen extends StatefulWidget {
 
 class _ActivitySelectionScreenState extends State<ActivitySelectionScreen> {
   String _selectedActivity = 'running';
+  String _selectedRunType = 'running';
+  String get _selectedCategory =>
+      _selectedActivity == 'jogging' ? 'running' : _selectedActivity;
   _RecordingMode _mode = _RecordingMode.planRoute;
   bool _isNavigating = false;
   String? _navigationError;
 
   static const _activities = [
     (id: 'walking', label: 'Walking', icon: Icons.directions_walk),
-    (id: 'jogging', label: 'Jogging', icon: Icons.directions_run),
     (id: 'running', label: 'Running', icon: Icons.directions_run_outlined),
     (id: 'cycling', label: 'Cycling', icon: Icons.directions_bike),
   ];
 
   Future<void> _continue() async {
     if (_isNavigating ||
-        !_activities.any((item) => item.id == _selectedActivity)) return;
+        !_activities.any((item) => item.id == _selectedCategory)) return;
     setState(() {
       _isNavigating = true;
       _navigationError = null;
@@ -100,31 +102,118 @@ class _ActivitySelectionScreenState extends State<ActivitySelectionScreen> {
                                       ?.copyWith(color: KaripaPalette.ivory)),
                             ])),
                     const SizedBox(height: AppSpacing.lg),
-                    for (int row = 0; row < 2; row++) ...[
-                      if (row > 0) const SizedBox(height: AppSpacing.md),
-                      IntrinsicHeight(
+                    LayoutBuilder(builder: (context, constraints) {
+                      final labelWidth = _labelWidth(
+                          context,
+                          _activities.map((activity) => activity.label),
+                          theme.textTheme.titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w800));
+                      // Keep the existing icon/check row and scaled labels
+                      // comfortable before putting all three cards in a row.
+                      const iconRowWidth = 40.0 + 22.0;
+                      final cardWidth = (labelWidth > iconRowWidth
+                              ? labelWidth
+                              : iconRowWidth) +
+                          AppSpacing.md * 2;
+                      final horizontal = constraints.maxWidth >=
+                          cardWidth * 3 + AppSpacing.md * 2;
+                      final cards = [
+                        for (final activity in _activities)
+                          ActivitySelectionCard(
+                            label: activity.label,
+                            icon: activity.icon,
+                            selected: _selectedCategory == activity.id,
+                            onTap: _isNavigating
+                                ? null
+                                : () => setState(() {
+                                      _selectedActivity =
+                                          activity.id == 'running'
+                                              ? _selectedRunType
+                                              : activity.id;
+                                      _navigationError = null;
+                                    }),
+                          ),
+                      ];
+                      if (!horizontal) {
+                        return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (int i = 0; i < cards.length; i++) ...[
+                                if (i > 0)
+                                  const SizedBox(height: AppSpacing.md),
+                                cards[i],
+                              ],
+                            ]);
+                      }
+                      return IntrinsicHeight(
                           child: Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                            for (int column = 0; column < 2; column++) ...[
-                              if (column > 0)
-                                const SizedBox(width: AppSpacing.md),
-                              Expanded(
-                                  child: ActivitySelectionCard(
-                                label: _activities[row * 2 + column].label,
-                                icon: _activities[row * 2 + column].icon,
-                                selected: _selectedActivity ==
-                                    _activities[row * 2 + column].id,
-                                onTap: _isNavigating
-                                    ? null
-                                    : () => setState(() {
-                                          _selectedActivity =
-                                              _activities[row * 2 + column].id;
-                                          _navigationError = null;
-                                        }),
-                              )),
+                            for (int i = 0; i < cards.length; i++) ...[
+                              if (i > 0) const SizedBox(width: AppSpacing.md),
+                              Expanded(child: cards[i]),
                             ],
-                          ])),
+                          ]));
+                    }),
+                    if (_selectedCategory == 'running') ...[
+                      const SizedBox(height: AppSpacing.lg),
+                      Semantics(
+                          header: true,
+                          child: Text('Run type',
+                              style: theme.textTheme.titleMedium)),
+                      const SizedBox(height: AppSpacing.sm),
+                      LayoutBuilder(builder: (context, constraints) {
+                        final labelWidth = _labelWidth(context,
+                            ['Jogging', 'Running'], theme.textTheme.labelLarge);
+                        final horizontal = constraints.maxWidth >=
+                            (labelWidth +
+                                    24 +
+                                    AppSpacing.sm +
+                                    AppSpacing.lg * 2) *
+                                2;
+                        return SegmentedButton<String>(
+                          direction:
+                              horizontal ? Axis.horizontal : Axis.vertical,
+                          expandedInsets: horizontal ? EdgeInsets.zero : null,
+                          style: SegmentedButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.lg,
+                                vertical: AppSpacing.md),
+                            foregroundColor: scheme.onSurface,
+                            selectedForegroundColor: scheme.onSurface,
+                            selectedBackgroundColor: Color.alphaBlend(
+                                scheme.primary.withValues(alpha: 0.08),
+                                scheme.surface),
+                            animationDuration:
+                                MediaQuery.disableAnimationsOf(context)
+                                    ? Duration.zero
+                                    : const Duration(milliseconds: 180),
+                          ),
+                          segments: [
+                            ButtonSegment(
+                                value: 'jogging',
+                                label: Semantics(
+                                    label: 'Run type: Jogging',
+                                    excludeSemantics: true,
+                                    child: const Text('Jogging'))),
+                            ButtonSegment(
+                                value: 'running',
+                                label: Semantics(
+                                    label: 'Run type: Running',
+                                    excludeSemantics: true,
+                                    child: const Text('Running'))),
+                          ],
+                          selected: {_selectedRunType},
+                          onSelectionChanged: _isNavigating
+                              ? null
+                              : (selection) => setState(() {
+                                    _selectedRunType = selection.single;
+                                    _selectedActivity = selection.single;
+                                    _navigationError = null;
+                                  }),
+                        );
+                      }),
                     ],
                     const SizedBox(height: AppSpacing.xl),
                     Semantics(
@@ -200,6 +289,21 @@ class _ActivitySelectionScreenState extends State<ActivitySelectionScreen> {
       ),
     );
   }
+}
+
+double _labelWidth(
+    BuildContext context, Iterable<String> labels, TextStyle? style) {
+  var width = 0.0;
+  for (final label in labels) {
+    final painter = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context))
+      ..layout();
+    if (painter.width > width) width = painter.width;
+    painter.dispose();
+  }
+  return width;
 }
 
 class _RecordingModeOption extends StatelessWidget {
