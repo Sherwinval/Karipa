@@ -1,3 +1,4 @@
+import { withinDeadline } from './deadline.js';
 export class GroqServiceError extends Error {
     code;
     statusCode;
@@ -50,6 +51,9 @@ export async function generateJson(prompt, options, operation, schemaName, schem
     const startedAt = Date.now();
     let retryCount = 0;
     const maxRetries = options.maxRetries ?? MAX_RETRIES;
+    const deadline = startedAt + (options.totalTimeoutMs ?? Infinity);
+    let requestDeadline = deadline;
+    const waitToRetry = () => new Promise(resolve => setTimeout(resolve, Math.max(0, Math.min(200, deadline - Date.now()))));
     usageMetrics.operations++;
     try {
         if (process.env.GROQ_ENABLED?.trim().toLowerCase() === 'false') {
@@ -58,9 +62,13 @@ export async function generateJson(prompt, options, operation, schemaName, schem
         const apiKey = getApiKey();
         let response;
         while (retryCount <= maxRetries) {
+            const timeoutMs = Math.min(options.timeoutMs ?? REQUEST_TIMEOUT_MS, deadline - Date.now());
+            if (timeoutMs <= 0)
+                throw new DOMException('Operation timed out', 'TimeoutError');
+            requestDeadline = Date.now() + timeoutMs;
             usageMetrics.requests++;
             try {
-                response = await fetch(API_URL, {
+                response = await withinDeadline(fetch(API_URL, {
                     method: 'POST',
                     headers: {
                         Authorization: `Bearer ${apiKey}`,
@@ -81,14 +89,15 @@ export async function generateJson(prompt, options, operation, schemaName, schem
                         temperature: options.temperature,
                         max_tokens: options.maxTokens,
                     }),
-                    signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
-                });
+                    signal: AbortSignal.timeout(Math.ceil(timeoutMs)),
+                }), timeoutMs);
             }
             catch (error) {
                 const mappedError = handleGroqError(error);
                 if (retryCount < maxRetries && mappedError.code === 'NETWORK_ERROR') {
                     retryCount++;
                     usageMetrics.retries++;
+                    await waitToRetry();
                     continue;
                 }
                 throw mappedError;
@@ -97,7 +106,7 @@ export async function generateJson(prompt, options, operation, schemaName, schem
                 break;
             retryCount++;
             usageMetrics.retries++;
-            await new Promise((resolve) => setTimeout(resolve, 200));
+            await waitToRetry();
         }
         if (!response) {
             throw new GroqServiceError('Groq did not return a response', 'INVALID_RESPONSE', 502);
@@ -109,9 +118,11 @@ export async function generateJson(prompt, options, operation, schemaName, schem
         }
         let payload;
         try {
-            payload = await response.json();
+            payload = await withinDeadline(response.json(), Math.max(0, requestDeadline - Date.now()));
         }
-        catch {
+        catch (error) {
+            if (error instanceof DOMException && error.name === 'TimeoutError')
+                throw error;
             throw new GroqServiceError('Groq returned an invalid response', 'INVALID_RESPONSE', 502);
         }
         if (!isRecord(payload) || !Array.isArray(payload.choices)) {
@@ -189,7 +200,7 @@ function handleGroqError(error) {
         (isRecord(error) && error.name === 'TimeoutError')) {
         return new GroqServiceError('Groq API request timed out', 'TIMEOUT', 504);
     }
-    if (message.toLowerCase().includes('fetch failed') || message.toLowerCase().includes('network')) {
+    if (error instanceof TypeError || message.toLowerCase().includes('fetch failed') || message.toLowerCase().includes('network')) {
         return new GroqServiceError('Network error while contacting Groq API', 'NETWORK_ERROR', 503);
     }
     if (status !== undefined) {

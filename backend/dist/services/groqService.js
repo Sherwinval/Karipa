@@ -1,6 +1,7 @@
 export { GroqServiceError, getGroqUsageMetrics, isGroqEnabled } from './groqClient.js';
-import { GroqServiceError, generateJson, MODEL, usageMetrics } from './groqClient.js';
+import { GroqServiceError, generateJson, MODEL } from './groqClient.js';
 import { routeRecommendationJsonSchema, routeRecommendationResultValidator, routePreferenceInterpretationSchema, routePreferenceInterpretationValidator, routeCandidateEvaluationSchema, routeCandidateEvaluationValidator, candidateAdjustmentSchema, candidateAdjustmentValidator, unavailableDistanceSchema, unavailableDistanceValidator, fitnessInsightsJsonSchema, fitnessInsightsResultValidator, parseModelResponse, } from './groqSchemas.js';
+import { buildRouteComparisonPrompt, ROUTE_COMPARISON_TIMEOUT_MS, validateRouteComparison } from './groqComparison.js';
 import { SYSTEM_INSTRUCTION, buildRouteRecommendationPrompt, buildFitnessInsightsPrompt, calculateWeeklyStats, sanitizeString, } from './groqPrompts.js';
 /**
  * Generate an AI-powered route recommendation.
@@ -48,57 +49,23 @@ export async function interpretRoutePreferences(additionalNotes) {
  * location data are deliberately excluded from the prompt.
  */
 export async function evaluateRouteCandidates(activityType, targetDistanceKm, preferences, candidates) {
-    const candidateData = candidates.map((candidate) => ({
-        id: candidate.id,
-        provider: candidate.provider,
-        targetDistanceKm: candidate.targetDistanceKm,
-        distanceDeviationKm: candidate.distanceDeviationKm,
-        preferenceMetadata: candidate.preferenceMetadata,
-        baselineScore: candidate.baselineScore,
-        distanceKm: candidate.distanceKm,
-        absoluteDeviationKm: candidate.absoluteDeviationKm,
-        isLoop: candidate.isLoop,
-        generationNote: candidate.generationNote ?? null,
-        calibrated: candidate.calibrated ?? false,
-        distanceMethod: candidate.distanceMethod ?? 'provider',
-        backtrackingRatio: candidate.backtrackingRatio ?? null,
-        majorRoadRatio: candidate.majorRoadRatio ?? null,
-        sidewalkRatio: candidate.sidewalkRatio ?? null,
-        cyclingLaneRatio: candidate.cyclingLaneRatio ?? null,
-    }));
-    const prompt = [
-        `Evaluate these already-validated ${activityType} route candidates.`,
-        `Requested target: ${targetDistanceKm} km.`,
-        `Preferences: ${JSON.stringify(preferences)}.`,
-        'Compare ORS and Valhalla head-to-head against all selected criteria and notes. Balance distance accuracy with preference alignment, using baselineScore as a starting point. Rank every candidate exactly once. Explain per-route trade-offs and summarize the top options in comparisonInsight. Return the final order in rankedIds. When all options are ORS, compare their distance and loop differences, distinguishing applied routing preferences from unverified road and terrain properties. Applied costing is a routing bias, not measured terrain or sidewalk coverage.',
-        'Give every candidate a clear, encouraging evidence-based reason and an overall distance insight. State the actual distance and deviation from the target. Mention calibrated loops, trimmed out-and-back distances, supplied backtracking and generationNote relaxations when present. Exact-distance geometry does not imply an exact duration.',
-        'Do not infer road quality, safety, scenery, shade, accessibility, or a feature absent from the supplied facts.',
-        JSON.stringify(candidateData),
-    ].join('\n');
+    const prompt = buildRouteComparisonPrompt(activityType, targetDistanceKm, preferences, candidates);
     const { text } = await generateJson(prompt, {
-        systemInstruction: 'Rank and explain only the supplied valid candidates. Return the required JSON object.',
+        systemInstruction: 'Compare and explain only supplied candidates. Return the required JSON object.',
         temperature: 0,
         maxTokens: 1600,
-        timeoutMs: 2700,
-        maxRetries: 0,
+        timeoutMs: ROUTE_COMPARISON_TIMEOUT_MS,
+        totalTimeoutMs: ROUTE_COMPARISON_TIMEOUT_MS,
+        maxRetries: 1,
     }, 'route_candidate_evaluation', 'route_candidate_evaluation', routeCandidateEvaluationSchema);
-    const comparison = parseModelResponse(text, routeCandidateEvaluationValidator);
-    const parsed = { ...comparison, rankedRouteIds: comparison.rankedIds, distanceInsight: comparison.comparisonInsight };
-    const expectedIds = new Set(candidates.map((candidate) => candidate.id));
-    const returnedIds = new Set(parsed.rankedRouteIds);
-    if (parsed.rankedRouteIds.length !== candidates.length ||
-        returnedIds.size !== candidates.length ||
-        parsed.rankedRouteIds.some((id) => !expectedIds.has(id))) {
-        throw new GroqServiceError('Groq returned missing, duplicate, or unknown route identifiers', 'INVALID_RESPONSE', 502);
-    }
-    const reasonIds = new Set(parsed.candidateReasons.map((item) => item.routeId));
-    if (parsed.candidateReasons.length !== candidates.length ||
-        reasonIds.size !== candidates.length ||
-        parsed.candidateReasons.some((item) => !expectedIds.has(item.routeId))) {
-        usageMetrics.failedRequests++;
-        throw new GroqServiceError('Groq returned missing, duplicate, or unknown route explanations', 'INVALID_RESPONSE', 502);
-    }
-    return parsed;
+    const comparison = validateRouteComparison(parseModelResponse(text, routeCandidateEvaluationValidator), candidates, preferences.preferLoop);
+    return {
+        ...comparison,
+        rankedRouteIds: comparison.rankedIds,
+        candidateReasons: comparison.routeReasons,
+        comparisonInsight: comparison.overallInsight,
+        distanceInsight: comparison.overallInsight,
+    };
 }
 export async function suggestCandidateAdjustments(activityType, targetDistanceKm, maximumDeviationKm, candidateDistancesKm) {
     const prompt = [

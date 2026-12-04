@@ -24,11 +24,11 @@ describe('Groq route ranking', () => {
                         message: {
                             content: JSON.stringify({
                                 rankedIds: ['route-b', 'route-a'],
-                                candidateReasons: [
+                                routeReasons: [
                                     { routeId: 'route-a', reason: 'A little farther from the target.' },
                                     { routeId: 'route-b', reason: 'Closer and matches the loop preference.' },
                                 ],
-                                comparisonInsight: 'Both candidates are within the requested target range.',
+                                overallInsight: 'Both candidates are within the requested target range.',
                             }),
                         },
                     }],
@@ -61,8 +61,8 @@ describe('Groq route ranking', () => {
                     message: {
                         content: JSON.stringify({
                             rankedIds: ['unknown'],
-                            candidateReasons: [{ routeId: 'unknown', reason: 'Unknown.' }],
-                            comparisonInsight: 'Not available.',
+                            routeReasons: [{ routeId: 'unknown', reason: 'Unknown.' }],
+                            overallInsight: 'Not available.',
                         }),
                     },
                 }],
@@ -106,7 +106,7 @@ describe('Groq route ranking', () => {
             unsupportedPreferences: ['well-lit route'],
         });
     });
-    it('does not retry interactive ranking after a transient provider failure', async () => {
+    it('retries interactive comparison once after a transient provider failure', async () => {
         process.env.GROQ_API_KEY = 'test-groq-key';
         const fetchMock = vi.fn()
             .mockResolvedValueOnce(new Response('{}', { status: 503 }))
@@ -115,8 +115,8 @@ describe('Groq route ranking', () => {
                     message: {
                         content: JSON.stringify({
                             rankedIds: ['route-a'],
-                            candidateReasons: [{ routeId: 'route-a', reason: 'Closest to target.' }],
-                            comparisonInsight: 'The route matches the requested target.',
+                            routeReasons: [{ routeId: 'route-a', reason: 'Closest to target.' }],
+                            overallInsight: 'The route matches the requested target.',
                         }),
                     },
                 }],
@@ -124,8 +124,8 @@ describe('Groq route ranking', () => {
         vi.stubGlobal('fetch', fetchMock);
         await expect(evaluateRouteCandidates('running', 5, {}, [
             { id: 'route-a', distanceKm: 5, absoluteDeviationKm: 0, isLoop: true },
-        ])).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
-        expect(fetchMock).toHaveBeenCalledTimes(1);
+        ])).resolves.toMatchObject({ rankedIds: ['route-a'] });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
     });
     it('explains unattainable target distances using only measured candidate distances', async () => {
         process.env.GROQ_API_KEY = 'test-groq-key';

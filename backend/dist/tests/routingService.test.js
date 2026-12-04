@@ -168,13 +168,13 @@ describe('route ranking', () => {
         expect(aiRanker).toHaveBeenCalledTimes(1);
         expect(aiRanker.mock.calls[0][3].map(({ id }) => id)).toEqual(['alpha', 'beta']);
         expect(ranked.map(({ id }) => id)).toEqual(['beta', 'alpha']);
-        expect(ranked.every(({ rankingSource }) => rankingSource === 'ai_assisted')).toBe(true);
+        expect(ranked.every(({ rankingSource }) => rankingSource === 'groq')).toBe(true);
     });
     it('uses the AI ranker when the setting is omitted', async () => {
         delete process.env.AI_ROUTE_RANKING_ENABLED;
         const ranked = await rankCandidateRoutes('running', 5, {}, [route('alpha', 5), route('beta', 5.02)], async () => candidateEvaluation(['beta', 'alpha']));
         expect(ranked.map(({ id }) => id)).toEqual(['beta', 'alpha']);
-        expect(ranked.every(({ rankingSource }) => rankingSource === 'ai_assisted')).toBe(true);
+        expect(ranked.every(({ rankingSource }) => rankingSource === 'groq')).toBe(true);
     });
     it('honors a valid AI comparison order across different distances', async () => {
         delete process.env.AI_ROUTE_RANKING_ENABLED;
@@ -183,18 +183,18 @@ describe('route ranking', () => {
         expect(aiRanker).toHaveBeenCalledTimes(1);
         expect(aiRanker.mock.calls[0][3].map(({ id }) => id)).toEqual(['nearest', 'nearby', 'farther']);
         expect(ranked.map(({ id }) => id)).toEqual(['farther', 'nearby', 'nearest']);
-        expect(ranked.every(({ rankingSource }) => rankingSource === 'ai_assisted')).toBe(true);
+        expect(ranked.every(({ rankingSource }) => rankingSource === 'groq')).toBe(true);
     });
-    it('uses Groq ranking regardless of the legacy ranking toggle', async () => {
+    it('uses deterministic fallback when the ranking toggle is explicitly disabled', async () => {
         process.env.AI_ROUTE_RANKING_ENABLED = 'false';
         let aiCalled = false;
         const ranked = await rankCandidateRoutes('running', 5, {}, [route('alpha', 5), route('beta', 5)], async () => {
             aiCalled = true;
             return candidateEvaluation(['beta', 'alpha']);
         });
-        expect(aiCalled).toBe(true);
-        expect(ranked.map(({ id }) => id)).toEqual(['beta', 'alpha']);
-        expect(ranked.every(({ rankingSource }) => rankingSource === 'ai_assisted')).toBe(true);
+        expect(aiCalled).toBe(false);
+        expect(ranked.map(({ id }) => id)).toEqual(['alpha', 'beta']);
+        expect(ranked.every(({ rankingSource }) => rankingSource === 'deterministic_fallback')).toBe(true);
     });
     it('uses deterministic ranking when Groq is unavailable', async () => {
         process.env.AI_ROUTE_RANKING_ENABLED = 'true';

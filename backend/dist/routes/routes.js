@@ -54,10 +54,12 @@ routeRouter.post('/generate', async (req, res) => {
         const effectivePreferences = { ...preferences };
         const unsupportedPreferences = [];
         let notesInterpreted = false;
+        let parsedPreferences;
         if (additionalNotes && isGroqEnabled()) {
             try {
                 const interpretation = await withinDeadline(interpretRoutePreferences(additionalNotes), 1500);
                 const interpretedPreferences = interpretation.constraints;
+                parsedPreferences = interpretedPreferences;
                 for (const key of [
                     'avoidMajorRoads',
                     'preferSidewalks',
@@ -92,7 +94,7 @@ routeRouter.post('/generate', async (req, res) => {
         const maximumDistanceDeviationKm = getMaximumDistanceDeviationKm(targetDistanceKm);
         const validCandidates = validateAndDeduplicateCandidateRoutes(candidates, targetDistanceKm);
         logStage('validation');
-        const rankedRoutes = await rankCandidateRoutes(activity, targetDistanceKm, effectivePreferences, validCandidates, undefined, additionalNotes);
+        const rankedRoutes = await rankCandidateRoutes(activity, targetDistanceKm, effectivePreferences, validCandidates, undefined, additionalNotes, { userPreferences: preferences, parsedPreferences });
         logStage('ranking');
         if (rankedRoutes.length === 0) {
             const suggestions = ['Try a nearby distance or disable the loop preference.'];
@@ -118,6 +120,7 @@ routeRouter.post('/generate', async (req, res) => {
                 fallbackNotes: [...new Set(rankedRoutes.flatMap((route) => route.generationNote ? [route.generationNote] : []))],
                 distanceInsight: rankedRoutes[0].distanceInsight,
                 comparisonInsight: rankedRoutes[0].comparisonInsight,
+                overallInsight: rankedRoutes[0].overallInsight,
                 rankedIds: rankedRoutes.map(route => route.id),
                 limitedDiversity: rankedRoutes.length < 3,
                 rankingSource: rankedRoutes[0].rankingSource,
