@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -17,6 +19,11 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.example.karipa"
+        // Opt in only when building an APK for trusted local-network HTTP testing.
+        manifestPlaceholders["karipaAllowCleartext"] =
+            (findProperty("dart-defines") as? String).orEmpty().split(",").any {
+                String(Base64.getDecoder().decode(it), Charsets.UTF_8) == "ALLOW_HTTP=true"
+            }.toString()
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = maxOf(24, flutter.minSdkVersion)

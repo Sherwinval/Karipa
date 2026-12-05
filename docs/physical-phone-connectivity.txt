@@ -1,0 +1,199 @@
+Karipa physical Android phone connectivity report
+Inspection and PC-side tests: December 5, 2026 (Asia/Taipei)
+
+Conclusion
+----------
+The existing architecture supports an installed Android APK using a PC-hosted
+backend without USB, Flutter run, hot reload, ADB, or an open IDE. The PC must
+remain awake and run the backend and its dependencies. Remote use additionally
+requires an active tunnel and internet access. Physical-phone results remain
+unverified: no Android device was attached during this work.
+
+Architecture inspected
+----------------------
+- mobile/lib/config/api_config.dart centralizes all backend origins and sends.
+  API_BASE_URL is a compile-time override and disables discovery. Origins are
+  normalized to one /api suffix. No temporary LAN IP was added to Dart source.
+- Without an explicit base URL, the app uses its default HTTPS discovery Worker:
+  https://karipa-tunnel-discovery.valugaaaaa.workers.dev/api/tunnel
+  API_DISCOVERY_URL can override it, or an empty value disables discovery.
+  Platform fallback origins are Android emulator 10.0.2.2:3000 and localhost:3000
+  elsewhere. With discovery enabled, local fallback requires a healthy API.
+- Auth, route generation, profiles, favorites, activity history and saving use
+  ApiConfig.send. ApiTransport attaches the saved bearer token. Map tiles use
+  HTTPS OpenStreetMap independently of the backend.
+- backend/src/server.ts listens on PORT (default 3000), without a host argument.
+  Runtime netstat confirmed 0.0.0.0:3000, rather than a loopback-only listener.
+- Express enables CORS, exposing ETag. Native Android HTTP is not subject to
+  browser CORS; changing CORS is unnecessary for this test.
+- Login posts JSON to /api/auth/login. JWTs expire after seven days. Protected
+  requests verify JWT and the user's database sessionVersion. Login state and
+  token persist using SharedPreferences; startup restores local state without
+  proving the token is still valid. No automatic JWT refresh was found.
+- Backend routing currently selects ORS as primary and requires ORS_API_KEY;
+  Valhalla is an optional configured backend dependency. No routing changes made.
+- npm.cmd run dev starts the backend plus cloudflared through the existing
+  supervisor, verifies tunnel health, and publishes the current Quick Tunnel
+  hostname to the stable discovery Worker. Publisher secrets stay on the PC.
+- Discovery validates HTTPS trycloudflare.com origins, caches them, health-checks
+  persisted values and rediscovers after connection/server failures. An APK
+  built with an explicit temporary tunnel API_BASE_URL needs rebuilding when
+  that URL changes; the discovery APK avoids this requirement.
+- Main Android manifest already includes INTERNET and foreground location
+  permissions. Debug permits HTTP. Release now defaults to HTTP disabled, with
+  an explicit ALLOW_HTTP=true build option for trusted LAN testing only.
+- Release signing currently uses the existing debug key. This is suitable for
+  this installation test; production signing was not changed.
+
+Actual results
+--------------
+- PC: Ethernet 192.168.1.3/24, gateway 192.168.1.1. Wi-Fi disconnected.
+  A phone on the router's Wi-Fi can potentially reach wired Ethernet; guest
+  networks, VLANs or access-point isolation can prevent it. Phone IP unknown.
+- Network profile: Public. Firewall Domain/Private/Public profiles all ON.
+  Read-only netsh inspection found enabled Public inbound TCP and UDP allow
+  rules for C:\program files\nodejs\node.exe, all ports and remote addresses.
+  No firewall settings changed. Rule presence and self-requests do not prove
+  inbound reachability from another device; blocking rules may take precedence.
+- GET /api/health: HTTP 200 success on 127.0.0.1, 192.168.1.3 and HTTPS tunnel.
+- GET /api/health/database: HTTP 200 success on all three origins (SELECT 1).
+- GET /api/auth/me and /api/activities without a token: HTTP 401 on all three.
+- POST /api/auth/login with {}: HTTP 400 Invalid login data over LAN.
+  No valid user credentials were supplied; successful live login was not tested.
+- POST /api/routes/generate: HTTP 200, success true, four routes over both LAN
+  and HTTPS tunnel. Public sample: walking, 2 km, 25.033 N / 121.5654 E,
+  empty structured preferences. These requests did not save route/activity data.
+- Stable discovery endpoint: HTTP 200 with the supervisor's active tunnel URL.
+  The temporary hostname is intentionally not a persistent build configuration.
+- Both standalone release APKs built successfully (about 61.5 MiB each):
+  mobile/build/app/outputs/flutter-apk/karipa-lan-release.apk
+  mobile/build/app/outputs/flutter-apk/karipa-tunnel-release.apk
+  aapt inspection of the packaged manifests confirmed INTERNET on both,
+  cleartext true for LAN and false for HTTPS, and no debuggable attribute.
+  apksigner verify returned exit code 0 for both APKs using the installed JDK.
+  The initial environment-property opt-in did not reach the packaged manifest;
+  it was replaced with the verified explicit ALLOW_HTTP Flutter build define.
+- flutter analyze --no-pub: 12 existing informational diagnostics in unrelated
+  screen files (curly braces and deprecated withOpacity); nonzero exit status.
+  No Dart source was changed.
+- Read-only dart format baseline: 101 files inspected, one existing discrepancy
+  in mobile/lib/services/unit_preferences.dart; no formatting changes written.
+- Existing API configuration, discovery, login and session tests: 12 passed with
+  the explicit discovery define shown below. Initial run without that define:
+  10 passed, 2 login tests failed because their mock uses an empty discovery URL
+  while the app defaults to the Worker. No tests were weakened or changed.
+- No physical installation, phone-browser request, mobile-data request, GPS
+  tracking, authenticated save, or unplugged/relaunch test has been executed.
+
+Commands (PowerShell)
+---------------------
+Use npm.cmd on this PC because PowerShell execution policy blocks npm.ps1.
+Dependencies and Android/Flutter SDKs are already installed here. No migrations,
+package upgrades, database changes, or public port forwarding are needed.
+
+Start backend only for LAN use in a terminal that stays open:
+  Set-Location C:\PathCraft\backend
+  npm.cmd run dev:server
+
+Start backend plus HTTPS tunnel/discovery for remote use instead:
+  Set-Location C:\PathCraft\backend
+  npm.cmd run dev
+
+Do not run both commands simultaneously on port 3000. Existing ignored backend
+environment contains database, JWT, routing and tunnel publishing configuration.
+Never put those secrets in dart-defines or the APK. Closing the terminal hosting
+the backend stops service; use a separate terminal from the IDE being closed.
+
+Emulator debug, using the PC backend directly:
+  Set-Location C:\PathCraft\mobile
+  flutter run --no-pub --dart-define=API_BASE_URL=http://10.0.2.2:3000
+
+Standalone LAN release APK (replace 192.168.1.3 if ipconfig shows a new address):
+  Set-Location C:\PathCraft\mobile
+  flutter build apk --release --no-pub --dart-define=API_BASE_URL=http://192.168.1.3:3000 --dart-define=ALLOW_HTTP=true
+  Copy-Item build\app\outputs\flutter-apk\app-release.apk build\app\outputs\flutter-apk\karipa-lan-release.apk -Force
+
+Standalone HTTPS discovery release APK (works on LAN or another network):
+  Set-Location C:\PathCraft\mobile
+  flutter build apk --release --no-pub --dart-define=API_DISCOVERY_URL=https://karipa-tunnel-discovery.valugaaaaa.workers.dev/api/tunnel
+  Copy-Item build\app\outputs\flutter-apk\app-release.apk build\app\outputs\flutter-apk\karipa-tunnel-release.apk -Force
+
+ALLOW_HTTP=true enables application-wide cleartext in that test APK. Login
+passwords and bearer tokens sent over HTTP are unencrypted. Use it only on a
+trusted LAN; omit it for the HTTPS build. Build defines persist in an APK;
+changing terminal settings later does not update an installed application.
+Keep the PC's LAN address stable with a router DHCP reservation if needed.
+
+Existing targeted tests:
+  Set-Location C:\PathCraft\mobile
+  flutter test --no-pub --dart-define=API_DISCOVERY_URL=https://karipa-tunnel-discovery.valugaaaaa.workers.dev/api/tunnel test/api_config_test.dart test/api_config_discovery_test.dart test/auth_service_login_test.dart test/auth_session_restore_test.dart
+
+Installation and required physical-device tests
+----------------------------------------------
+1. Start the backend in a standalone PowerShell window outside VS Code/Android
+   Studio. For remote testing use npm.cmd run dev and wait for healthy tunnel
+   and successful discovery publication. Keep the PC awake.
+2. For LAN testing, connect the phone to the same router's non-guest Wi-Fi,
+   temporarily disable mobile data/VPN, and open these URLs in its browser:
+     http://192.168.1.3:3000/api/health
+     http://192.168.1.3:3000/api/health/database
+   Both should return success true. This step verifies actual inbound LAN
+   connectivity; a PC request to its own IP cannot establish this.
+3. Install the appropriate APK. USB is optional for installation: copy the APK
+   to phone storage, open it using Files and permit installation from that source.
+   Alternatively, attach and authorize USB debugging once, then run:
+     & "$env:LOCALAPPDATA\Android\sdk\platform-tools\adb.exe" install -r C:\PathCraft\mobile\build\app\outputs\flutter-apk\karipa-lan-release.apk
+   Substitute karipa-tunnel-release.apk for the remote test.
+   Both APKs use com.example.karipa and the same key; installing one replaces
+   the other. A signature mismatch with an older installation needs resolving;
+   uninstalling deletes local app data, so do not do that blindly.
+4. Disconnect USB, close Android Studio/VS Code and any Flutter run session,
+   then launch Karipa from its launcher icon. Leave the backend terminal open.
+5. Sign in with an existing verified account. Check profile and activity history
+   to force authenticated backend requests. Generate a route at the phone's
+   actual location. Grant location access and record a short test activity.
+6. Save the activity while signed in; reopen history and verify it was persisted
+   by the backend. Guest/local activity display alone is not proof of API saving.
+7. Force-stop and reopen Karipa. Verify saved login plus a fresh authenticated
+   request and another route request. Local UI/session restoration alone is not
+   proof of continuing connectivity.
+8. Scenario B: install the tunnel APK, turn Wi-Fi OFF and mobile data ON. Open
+   the discovery URL in the phone browser, then the returned origin/api/health.
+   Repeat login, route generation, authenticated save and force-stop/reopen.
+   A LAN APK cannot reach 192.168.1.3 from mobile data.
+9. With the discovery APK installed, restart npm.cmd run dev and wait for tunnel
+   health/publication. Verify the same APK reconnects to the new hostname.
+10. Record each test's network, APK, status/error and whether USB was disconnected.
+    If the backend is stopped, fresh API calls should fail even if cached UI is
+    visible. Tunnel shutdown prevents remote connectivity. These are expected
+    availability requirements, not Flutter development-session dependencies.
+
+If connectivity fails
+---------------------
+- Phone LAN browser timeout: check PC address, router isolation/guest Wi-Fi,
+  VPN, active backend listener and firewall. Firewall rules were not changed.
+  Do not disable the firewall or add router port forwarding. If a rule change
+  is needed, restrict TCP 3000 to the trusted local subnet and correct profile.
+- Browser works but APK HTTP fails: install the LAN APK built with
+  ALLOW_HTTP=true; check its compiled API_BASE_URL. Emulator 10.0.2.2 and
+  localhost do not point to this PC on a physical phone.
+- Remote 502/530 or discovery 503: check backend, cloudflared, internet and
+  publication status. Quick Tunnels are temporary and have no uptime guarantee.
+- 401: check credentials/token expiry/revocation and sign in again. Database
+  health does not prove an authenticated session or successful activity save.
+- Route errors despite healthy API: inspect routing provider availability,
+  quota and geographic coverage. Health is not an end-to-end routing test.
+- Tracking with the app closed/backgrounded was not established by this task;
+  foreground location permissions do not establish background tracking support.
+
+Files changed
+-------------
+mobile/android/app/build.gradle.kts: decode ALLOW_HTTP from Flutter build defines.
+mobile/android/app/src/main/AndroidManifest.xml: bind cleartext policy placeholder.
+mobile/README.md: clarify discovery precedence and standalone LAN release build.
+docs/physical-phone-connectivity.txt: inspection, results, commands and checklist.
+
+Platform references
+-------------------
+https://developer.android.com/guide/topics/manifest/application-element
+https://developer.android.com/build/manage-manifests

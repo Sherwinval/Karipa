@@ -19,7 +19,7 @@ flutter devices
 flutter run
 ```
 
-The API base URL is selected centrally through `API_BASE_URL`. Set it to the API origin, with or without a trailing `/api`; the app adds exactly one `/api` prefix. With no define, the Android emulator uses `http://10.0.2.2:3000/api`, while web and other platforms use `http://localhost:3000/api`.
+The API base URL is selected centrally through `API_BASE_URL`. Set it to the API origin, with or without a trailing `/api`; the app adds exactly one `/api` prefix. An explicit `API_BASE_URL` disables tunnel discovery. With no define, the app first uses the default HTTPS discovery Worker. To use the Android emulator directly, pass `--dart-define=API_BASE_URL=http://10.0.2.2:3000`. With discovery disabled (`--dart-define=API_DISCOVERY_URL=`), the platform defaults are `http://10.0.2.2:3000/api` for Android and `http://localhost:3000/api` elsewhere.
 
 After a successful sign-in, the app remembers the session on the device and restores it at startup. Sign out from the profile screen to clear the saved session. A session may require signing in again if its server-issued token expires or is revoked.
 
@@ -29,7 +29,13 @@ For local testing on a physical Android device, connect the phone and developmen
 flutter run --dart-define=API_BASE_URL=http://192.168.1.25:3000
 ```
 
-Replace the example IP with the computer's address. Confirm that `http://<computer-LAN-IP>:3000/api/health` is reachable from the phone. Plain HTTP is supported only in Android debug builds; release builds should use HTTPS.
+Replace the example IP with the computer's address. Confirm that `http://<computer-LAN-IP>:3000/api/health` is reachable from the phone. Release builds disable plain HTTP by default. For a standalone release APK on a trusted LAN, explicitly opt in for that build:
+
+```powershell
+flutter build apk --release --no-pub --dart-define=API_BASE_URL=http://192.168.1.25:3000 --dart-define=ALLOW_HTTP=true
+```
+
+This option permits cleartext traffic in the test APK, including login credentials and bearer tokens sent over HTTP. Use HTTPS tunnel builds for remote use. Changing the build environment later does not change an already-installed APK. See the [physical phone connectivity report and test checklist](../docs/physical-phone-connectivity.txt) for verified results, installation, and tests with USB disconnected.
 
 ### Outdoor testing with automatic Cloudflare Quick Tunnel discovery
 
