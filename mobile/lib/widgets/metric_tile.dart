@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../theme/app_theme.dart';
 import '../theme/design_tokens.dart';
 
 class MetricTile extends StatelessWidget {
@@ -7,7 +6,6 @@ class MetricTile extends StatelessWidget {
   final String value;
   final String? unit;
   final IconData? icon;
-  final Color? color;
   final bool prominent;
   final bool reserveUnitSpace;
 
@@ -17,7 +15,6 @@ class MetricTile extends StatelessWidget {
     required this.value,
     this.unit,
     this.icon,
-    this.color,
     this.prominent = false,
     this.reserveUnitSpace = false,
   });
@@ -25,11 +22,7 @@ class MetricTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final tokens = KaripaColors.of(context);
-    final fill =
-        prominent ? tokens.metricPanel : theme.colorScheme.surfaceContainerLow;
-    final ink = prominent ? tokens.onMetricPanel : theme.colorScheme.onSurface;
-    final accent = KaripaPalette.approvedOr(color, tokens.accent);
+    final scheme = theme.colorScheme;
 
     return Semantics(
       label: '$label: $value${unit == null ? '' : ' $unit'}',
@@ -37,7 +30,7 @@ class MetricTile extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(AppSpacing.lg),
           decoration: BoxDecoration(
-            color: fill,
+            color: scheme.surfaceContainerLow,
             border: Border.all(color: theme.colorScheme.outlineVariant),
             borderRadius: BorderRadius.circular(AppRadii.panel),
           ),
@@ -48,13 +41,12 @@ class MetricTile extends StatelessWidget {
               if (icon != null) ...[
                 DecoratedBox(
                   decoration: BoxDecoration(
-                      color: accent,
+                      color: scheme.secondary,
                       borderRadius: BorderRadius.circular(AppRadii.control)),
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpacing.sm),
                     child: Icon(icon,
-                        size: AppSizes.compactIcon,
-                        color: KaripaPalette.onFill(accent)),
+                        size: AppSizes.compactIcon, color: scheme.onSecondary),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -63,7 +55,8 @@ class MetricTile extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelMedium?.copyWith(color: ink),
+                style: theme.textTheme.labelMedium
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: AppSpacing.sm),
               FittedBox(
@@ -76,7 +69,7 @@ class MetricTile extends StatelessWidget {
                           ? theme.textTheme.displayMedium
                           : theme.textTheme.headlineSmall)
                       ?.copyWith(
-                    color: ink,
+                    color: scheme.primary,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -87,7 +80,9 @@ class MetricTile extends StatelessWidget {
                   unit ?? ' ',
                   maxLines: 1,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: unit != null ? ink : Colors.transparent,
+                    color: unit != null
+                        ? scheme.onSurfaceVariant
+                        : Colors.transparent,
                   ),
                 ),
               ],

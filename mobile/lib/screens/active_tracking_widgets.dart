@@ -1,8 +1,5 @@
 part of 'active_tracking_screen.dart';
 
-Color _recordingBorder(ColorScheme scheme) =>
-    Color.alphaBlend(scheme.onSurface.withValues(alpha: 0.16), scheme.surface);
-
 class _RecordingHeader extends StatelessWidget {
   const _RecordingHeader(
       {required this.activityName,
@@ -35,7 +32,7 @@ class _RecordingHeader extends StatelessWidget {
                   Icon(paused ? Icons.pause : Icons.circle,
                       size: paused ? 14 : 8,
                       color: hasStarted && !paused
-                          ? scheme.primary
+                          ? scheme.error
                           : scheme.onSurfaceVariant),
                   const SizedBox(width: AppSpacing.xs),
                   Flexible(
@@ -198,6 +195,9 @@ class _RecordingMetric extends StatelessWidget {
                 if (unit != null) TextSpan(text: ' $unit', style: labelStyle),
               ]),
               style: style?.copyWith(
+                  color: value == null
+                      ? theme.colorScheme.onSurfaceVariant
+                      : theme.colorScheme.primary,
                   fontFeatures: const [FontFeature.tabularFigures()])),
         ]));
   }

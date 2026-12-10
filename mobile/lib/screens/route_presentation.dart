@@ -421,21 +421,26 @@ class RouteRecommendationBadge extends StatelessWidget {
   const RouteRecommendationBadge({super.key});
 
   @override
-  Widget build(BuildContext context) => Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainer,
-            borderRadius: BorderRadius.circular(AppRadii.control),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
-            child: Text('Recommended',
-                style: Theme.of(context).textTheme.labelMedium),
-          ),
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: scheme.secondary,
+          borderRadius: BorderRadius.circular(AppRadii.control),
         ),
-      );
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
+          child: Text('Recommended',
+              style: theme.textTheme.labelMedium
+                  ?.copyWith(color: scheme.onSecondary)),
+        ),
+      ),
+    );
+  }
 }
 
 double routePageInset(double width) => math.max(

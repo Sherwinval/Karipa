@@ -2,162 +2,114 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'design_tokens.dart';
 
+/// Feedback and disabled roles that complement the Material color scheme.
+@immutable
 class KaripaColors extends ThemeExtension<KaripaColors> {
-  final Color primary;
-  final Color primaryDark;
-  final Color primaryLight;
-  final Color accent;
-  final Color accentLight;
-  final Color accentDark;
-  final Color lime;
-  final Color pageBackground;
-  final Color surface;
-  final Color border;
-  final Color borderDark;
-  final Color mutedText;
-  final Color mutedLight;
+  final Color disabledSurface;
+  final Color onDisabledSurface;
   final Color success;
-  final Color successLight;
   final Color warning;
-  final Color warningLight;
-  final Color danger;
-  final Color dangerLight;
 
   const KaripaColors({
-    required this.primary,
-    required this.primaryDark,
-    required this.primaryLight,
-    required this.accent,
-    required this.accentLight,
-    required this.accentDark,
-    required this.lime,
-    required this.pageBackground,
-    required this.surface,
-    required this.border,
-    required this.borderDark,
-    required this.mutedText,
-    required this.mutedLight,
+    required this.disabledSurface,
+    required this.onDisabledSurface,
     required this.success,
-    required this.successLight,
     required this.warning,
-    required this.warningLight,
-    required this.danger,
-    required this.dangerLight,
   });
 
-  static const KaripaColors defaultPalette = KaripaColors(
-    primary: KaripaPalette.coral,
-    primaryDark: KaripaPalette.midnight,
-    primaryLight: KaripaPalette.ivory,
-    accent: KaripaPalette.coral,
-    accentLight: KaripaPalette.stone,
-    accentDark: KaripaPalette.charcoal,
-    // Legacy identifier retained for compatibility; no lime color remains.
-    lime: KaripaPalette.coral,
-    pageBackground: KaripaPalette.contentBackground,
-    surface: KaripaPalette.contentBackground,
-    border: KaripaPalette.charcoal,
-    borderDark: KaripaPalette.midnight,
-    mutedText: KaripaPalette.charcoal,
-    mutedLight: KaripaPalette.stone,
-    // Feedback meaning is conveyed by text/icons, not additional hues.
-    success: KaripaPalette.charcoal,
-    successLight: KaripaPalette.stone,
-    warning: KaripaPalette.charcoal,
-    warningLight: KaripaPalette.stone,
-    danger: KaripaPalette.charcoal,
-    dangerLight: KaripaPalette.stone,
+  static const light = KaripaColors(
+    disabledSurface: KaripaPalette.lightDisabled,
+    onDisabledSurface: KaripaPalette.ink,
+    success: KaripaStatusColors.lightSuccess,
+    warning: KaripaStatusColors.lightWarning,
   );
 
-  Color get routeHighlight => accent;
-  Color get routeCasing => primaryDark;
-  Color get recordedTrack => primaryDark;
-  Color get recordedTrackCasing => primaryLight;
-  Color get metricPanel => primaryDark;
-  Color get onMetricPanel => primaryLight;
-  Color get disabledSurface => mutedLight;
-  Color get onDisabledSurface => mutedText;
+  static const dark = KaripaColors(
+    disabledSurface: KaripaPalette.darkDisabled,
+    onDisabledSurface: KaripaPalette.darkSecondaryText,
+    success: KaripaStatusColors.darkSuccess,
+    warning: KaripaStatusColors.darkWarning,
+  );
 
-  static KaripaColors of(BuildContext context) =>
-      Theme.of(context).extension<KaripaColors>() ?? defaultPalette;
+  static KaripaColors of(BuildContext context) {
+    final theme = Theme.of(context);
+    return theme.extension<KaripaColors>() ??
+        (theme.brightness == Brightness.dark ? dark : light);
+  }
 
   @override
   KaripaColors copyWith({
-    Color? primary,
-    Color? primaryDark,
-    Color? primaryLight,
-    Color? accent,
-    Color? accentLight,
-    Color? accentDark,
-    Color? lime,
-    Color? pageBackground,
-    Color? surface,
-    Color? border,
-    Color? borderDark,
-    Color? mutedText,
-    Color? mutedLight,
+    Color? disabledSurface,
+    Color? onDisabledSurface,
     Color? success,
-    Color? successLight,
     Color? warning,
-    Color? warningLight,
-    Color? danger,
-    Color? dangerLight,
-  }) {
-    return KaripaColors(
-      primary: primary ?? this.primary,
-      primaryDark: primaryDark ?? this.primaryDark,
-      primaryLight: primaryLight ?? this.primaryLight,
-      accent: accent ?? this.accent,
-      accentLight: accentLight ?? this.accentLight,
-      accentDark: accentDark ?? this.accentDark,
-      lime: lime ?? this.lime,
-      pageBackground: pageBackground ?? this.pageBackground,
-      surface: surface ?? this.surface,
-      border: border ?? this.border,
-      borderDark: borderDark ?? this.borderDark,
-      mutedText: mutedText ?? this.mutedText,
-      mutedLight: mutedLight ?? this.mutedLight,
-      success: success ?? this.success,
-      successLight: successLight ?? this.successLight,
-      warning: warning ?? this.warning,
-      warningLight: warningLight ?? this.warningLight,
-      danger: danger ?? this.danger,
-      dangerLight: dangerLight ?? this.dangerLight,
-    );
-  }
+  }) =>
+      KaripaColors(
+        disabledSurface: disabledSurface ?? this.disabledSurface,
+        onDisabledSurface: onDisabledSurface ?? this.onDisabledSurface,
+        success: success ?? this.success,
+        warning: warning ?? this.warning,
+      );
 
   @override
   KaripaColors lerp(ThemeExtension<KaripaColors>? other, double t) {
-    if (other is! KaripaColors) {
-      return this;
-    }
+    if (other is! KaripaColors) return this;
 
     return KaripaColors(
-      primary: Color.lerp(primary, other.primary, t) ?? primary,
-      primaryDark: Color.lerp(primaryDark, other.primaryDark, t) ?? primaryDark,
-      primaryLight:
-          Color.lerp(primaryLight, other.primaryLight, t) ?? primaryLight,
-      accent: Color.lerp(accent, other.accent, t) ?? accent,
-      accentLight: Color.lerp(accentLight, other.accentLight, t) ?? accentLight,
-      accentDark: Color.lerp(accentDark, other.accentDark, t) ?? accentDark,
-      lime: Color.lerp(lime, other.lime, t) ?? lime,
-      pageBackground:
-          Color.lerp(pageBackground, other.pageBackground, t) ?? pageBackground,
-      surface: Color.lerp(surface, other.surface, t) ?? surface,
-      border: Color.lerp(border, other.border, t) ?? border,
-      borderDark: Color.lerp(borderDark, other.borderDark, t) ?? borderDark,
-      mutedText: Color.lerp(mutedText, other.mutedText, t) ?? mutedText,
-      mutedLight: Color.lerp(mutedLight, other.mutedLight, t) ?? mutedLight,
-      success: Color.lerp(success, other.success, t) ?? success,
-      successLight:
-          Color.lerp(successLight, other.successLight, t) ?? successLight,
-      warning: Color.lerp(warning, other.warning, t) ?? warning,
-      warningLight:
-          Color.lerp(warningLight, other.warningLight, t) ?? warningLight,
-      danger: Color.lerp(danger, other.danger, t) ?? danger,
-      dangerLight: Color.lerp(dangerLight, other.dangerLight, t) ?? dangerLight,
+      disabledSurface: Color.lerp(disabledSurface, other.disabledSurface, t)!,
+      onDisabledSurface:
+          Color.lerp(onDisabledSurface, other.onDisabledSurface, t)!,
+      success: Color.lerp(success, other.success, t)!,
+      warning: Color.lerp(warning, other.warning, t)!,
     );
   }
+}
+
+/// Theme-derived colors for the bottom navigation's bounded glass surface.
+class KaripaNavigationMaterial {
+  const KaripaNavigationMaterial._({
+    required this.surface,
+    required this.tint,
+    required this.edge,
+    required this.highlight,
+    required this.reflection,
+    required this.shadow,
+    required this.selectionTint,
+    required this.selectionEdge,
+    required this.icon,
+  });
+
+  factory KaripaNavigationMaterial.from(ColorScheme scheme) {
+    final dark = scheme.brightness == Brightness.dark;
+    final neutral =
+        Color.lerp(scheme.surface, scheme.surfaceContainerLow, 0.32)!;
+    final surface =
+        Color.lerp(neutral, scheme.primaryContainer, dark ? 0.24 : 0.34)!;
+    final selection = Color.lerp(
+        scheme.tertiaryContainer, scheme.primary, dark ? 0.15 : 0.18)!;
+    return KaripaNavigationMaterial._(
+      surface: surface,
+      tint: surface.withValues(alpha: dark ? 0.82 : 0.79),
+      edge: scheme.primary.withValues(alpha: dark ? 0.44 : 0.35),
+      highlight: (dark ? scheme.onSurface : Colors.white)
+          .withValues(alpha: dark ? 0.13 : 0.46),
+      reflection: scheme.primary.withValues(alpha: dark ? 0.10 : 0.08),
+      shadow: scheme.shadow.withValues(alpha: dark ? 0.30 : 0.18),
+      selectionTint: selection.withValues(alpha: 0.88),
+      selectionEdge: scheme.primary.withValues(alpha: 0.48),
+      icon: dark ? scheme.onSurfaceVariant : scheme.primary,
+    );
+  }
+
+  final Color surface;
+  final Color tint;
+  final Color edge;
+  final Color highlight;
+  final Color reflection;
+  final Color shadow;
+  final Color selectionTint;
+  final Color selectionEdge;
+  final Color icon;
 }
 
 class AppTheme {
@@ -171,21 +123,8 @@ class AppTheme {
   }) {
     final dark = brightness == Brightness.dark;
     final scheme = _colorScheme(brightness);
-    final tokens = KaripaColors.defaultPalette.copyWith(
-      pageBackground: scheme.surface,
-      surface: scheme.surfaceContainerLow,
-      border: scheme.outline,
-      mutedText: dark ? KaripaPalette.stone : KaripaPalette.charcoal,
-      mutedLight:
-          dark ? KaripaPalette.charcoal : KaripaPalette.supportingSurface,
-      success: scheme.onSurface,
-      successLight: scheme.surfaceContainerLow,
-      warning: scheme.onSurface,
-      warningLight: scheme.surfaceContainerLow,
-      danger: scheme.error,
-      dangerLight: scheme.errorContainer,
-    );
-    final text = _textTheme(scheme.onSurface, useGoogleFonts);
+    final tokens = dark ? KaripaColors.dark : KaripaColors.light;
+    final text = _textTheme(scheme, useGoogleFonts);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(AppRadii.control),
     );
@@ -205,10 +144,17 @@ class AppTheme {
           states.contains(WidgetState.disabled)
               ? tokens.onDisabledSurface
               : scheme.onPrimary),
-      // Coral alone has insufficient boundary contrast on light surfaces.
-      side: WidgetStateProperty.resolveWith((states) => BorderSide(
-          color: scheme.outline,
-          width: states.contains(WidgetState.focused) ? 3 : 1.5)),
+      side: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.focused)) {
+          return BorderSide(color: scheme.onSurface, width: 3);
+        }
+        return BorderSide(
+          color: states.contains(WidgetState.disabled)
+              ? scheme.outline
+              : scheme.primary,
+          width: 1.5,
+        );
+      }),
     );
     final secondaryStyle = primaryStyle.copyWith(
       backgroundColor: WidgetStateProperty.resolveWith((states) =>
@@ -218,11 +164,12 @@ class AppTheme {
       foregroundColor: WidgetStateProperty.resolveWith((states) =>
           states.contains(WidgetState.disabled)
               ? tokens.onDisabledSurface
-              : scheme.onSurface),
+              : scheme.primary),
     );
-    OutlineInputBorder inputBorder(double width) => OutlineInputBorder(
+    OutlineInputBorder inputBorder(Color color, double width) =>
+        OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadii.control),
-          borderSide: BorderSide(color: scheme.outline, width: width),
+          borderSide: BorderSide(color: color, width: width),
         );
 
     return ThemeData(
@@ -241,19 +188,19 @@ class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(style: secondaryStyle),
       textButtonTheme: TextButtonThemeData(
           style: TextButton.styleFrom(
-        foregroundColor: scheme.onSurface,
+        foregroundColor: scheme.primary,
         disabledForegroundColor: tokens.onDisabledSurface,
         minimumSize: const Size(AppSizes.touchTarget, AppSizes.touchTarget),
         textStyle: text.labelLarge,
       )),
       iconButtonTheme: IconButtonThemeData(
           style: IconButton.styleFrom(
-        foregroundColor: scheme.onSurface,
+        foregroundColor: scheme.primary,
         minimumSize: const Size.square(AppSizes.touchTarget),
       )),
       appBarTheme: AppBarThemeData(
         backgroundColor: scheme.surface,
-        foregroundColor: scheme.onSurface,
+        foregroundColor: scheme.primary,
         surfaceTintColor: scheme.surface,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -261,19 +208,21 @@ class AppTheme {
         centerTitle: false,
       ),
       drawerTheme: DrawerThemeData(
-          backgroundColor: scheme.surfaceContainer,
-          surfaceTintColor: scheme.surfaceContainer),
+          backgroundColor: scheme.surface, surfaceTintColor: scheme.surface),
       navigationRailTheme: NavigationRailThemeData(
-          backgroundColor: scheme.surfaceContainer,
-          indicatorColor: scheme.primary),
+          backgroundColor: scheme.surface,
+          indicatorColor: scheme.tertiaryContainer,
+          selectedIconTheme: IconThemeData(color: scheme.onTertiaryContainer)),
       bottomSheetTheme: BottomSheetThemeData(
           backgroundColor: scheme.surfaceContainer,
           modalBackgroundColor: scheme.surfaceContainer,
           surfaceTintColor: scheme.surfaceContainer),
       dialogTheme: DialogThemeData(
-          backgroundColor: scheme.surface, surfaceTintColor: scheme.surface),
+          backgroundColor: scheme.surfaceContainerLow,
+          surfaceTintColor: scheme.surfaceContainerLow),
       popupMenuTheme: PopupMenuThemeData(
-          color: scheme.surface, surfaceTintColor: scheme.surface),
+          color: scheme.surfaceContainerLow,
+          surfaceTintColor: scheme.surfaceContainerLow),
       cardTheme: CardThemeData(
         elevation: 0,
         margin: EdgeInsets.zero,
@@ -286,36 +235,36 @@ class AppTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: scheme.surfaceContainerLow,
-        labelStyle: text.bodyMedium,
-        hintStyle: text.bodyMedium,
+        labelStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        hintStyle: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
         errorStyle: text.bodySmall?.copyWith(color: scheme.error),
         errorMaxLines: 4,
-        border: inputBorder(1),
-        enabledBorder: inputBorder(1),
-        disabledBorder: inputBorder(1),
-        focusedBorder: inputBorder(3),
-        errorBorder: inputBorder(2),
-        focusedErrorBorder: inputBorder(3),
+        border: inputBorder(scheme.outline, 1),
+        enabledBorder: inputBorder(scheme.outline, 1),
+        disabledBorder: inputBorder(scheme.outlineVariant, 1),
+        focusedBorder: inputBorder(scheme.primary, 3),
+        errorBorder: inputBorder(scheme.error, 2),
+        focusedErrorBorder: inputBorder(scheme.error, 3),
         contentPadding: const EdgeInsets.all(AppSpacing.lg),
       ),
       navigationBarTheme: NavigationBarThemeData(
         height: AppSizes.navigationHeight,
-        backgroundColor: scheme.surfaceContainer,
-        surfaceTintColor: scheme.surfaceContainer,
-        indicatorColor: scheme.primary,
+        backgroundColor: scheme.surface,
+        surfaceTintColor: scheme.surface,
+        indicatorColor: scheme.tertiaryContainer,
         indicatorShape:
             StadiumBorder(side: BorderSide(color: scheme.outline, width: 1.5)),
         labelTextStyle: WidgetStatePropertyAll(text.labelMedium),
         iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
               color: states.contains(WidgetState.selected)
-                  ? scheme.onPrimary
+                  ? scheme.onTertiaryContainer
                   : scheme.onSurface,
             )),
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
       ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
-        backgroundColor: scheme.surfaceContainer,
-        selectedItemColor: dark ? scheme.primary : scheme.onSurface,
+        backgroundColor: scheme.surface,
+        selectedItemColor: scheme.primary,
         unselectedItemColor: scheme.onSurfaceVariant,
         selectedLabelStyle:
             text.labelMedium?.copyWith(fontWeight: FontWeight.w800),
@@ -325,18 +274,39 @@ class AppTheme {
         elevation: 0,
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: KaripaPalette.supportingSurface,
-        selectedColor: scheme.primary,
-        disabledColor: KaripaPalette.supportingSurface,
-        labelStyle: text.labelMedium?.copyWith(color: KaripaPalette.midnight),
-        checkmarkColor: scheme.onPrimary,
-        side: BorderSide(color: scheme.outline),
+        backgroundColor: scheme.surfaceContainerLow,
+        selectedColor: scheme.tertiaryContainer,
+        disabledColor: tokens.disabledSurface,
+        labelStyle: text.labelMedium?.copyWith(
+          color: WidgetStateColor.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return tokens.onDisabledSurface;
+            }
+            return states.contains(WidgetState.selected)
+                ? scheme.onTertiaryContainer
+                : scheme.onSurface;
+          }),
+        ),
+        checkmarkColor: scheme.onTertiaryContainer,
+        side: WidgetStateBorderSide.resolveWith((states) => BorderSide(
+            color: states.contains(WidgetState.selected) &&
+                    !states.contains(WidgetState.disabled)
+                ? scheme.primary
+                : scheme.outline)),
         padding: const EdgeInsets.all(AppSpacing.sm),
         shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadii.control)),
       ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          foregroundColor: scheme.onSurface,
+          selectedBackgroundColor: scheme.tertiaryContainer,
+          selectedForegroundColor: scheme.onTertiaryContainer,
+          side: BorderSide(color: scheme.outline),
+        ),
+      ),
       progressIndicatorTheme: ProgressIndicatorThemeData(
-        color: scheme.onSurface,
+        color: scheme.primary,
         linearTrackColor: scheme.surfaceContainerLow,
         circularTrackColor: scheme.surfaceContainerLow,
       ),
@@ -358,12 +328,36 @@ class AppTheme {
         side: BorderSide(color: scheme.outline, width: 2),
       ),
       switchTheme: SwitchThemeData(
-        thumbColor: const WidgetStatePropertyAll(KaripaPalette.midnight),
-        trackColor: WidgetStateProperty.resolveWith((states) =>
-            states.contains(WidgetState.selected)
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) return scheme.outline;
+          return states.contains(WidgetState.selected)
+              ? scheme.onTertiaryContainer
+              : scheme.outline;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return tokens.disabledSurface;
+          }
+          return states.contains(WidgetState.selected)
+              ? scheme.tertiaryContainer
+              : scheme.surface;
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.selected) &&
+                    !states.contains(WidgetState.disabled)
                 ? scheme.primary
-                : KaripaPalette.stone),
-        trackOutlineColor: WidgetStatePropertyAll(scheme.outline),
+                : scheme.outline),
+      ),
+      sliderTheme: SliderThemeData(
+        activeTrackColor: scheme.primary,
+        inactiveTrackColor: scheme.outline,
+        thumbColor: scheme.primary,
+        overlayColor: scheme.primary.withValues(alpha: 0.16),
+        activeTickMarkColor: scheme.onPrimary,
+        inactiveTickMarkColor: scheme.surface,
+        valueIndicatorColor: scheme.primary,
+        valueIndicatorTextStyle:
+            TextStyle(color: scheme.onPrimary, fontWeight: FontWeight.w600),
       ),
       dividerTheme:
           DividerThemeData(color: scheme.outlineVariant, space: AppSpacing.xl),
@@ -375,9 +369,9 @@ class AppTheme {
         behavior: SnackBarBehavior.floating,
       ),
       textSelectionTheme: TextSelectionThemeData(
-        cursorColor: scheme.onSurface,
-        selectionColor: scheme.surfaceContainerLow,
-        selectionHandleColor: scheme.onSurface,
+        cursorColor: scheme.primary,
+        selectionColor: scheme.outline.withValues(alpha: 0.28),
+        selectionHandleColor: scheme.primary,
       ),
       extensions: [tokens],
     );
@@ -385,78 +379,101 @@ class AppTheme {
 
   static ColorScheme _colorScheme(Brightness brightness) {
     final dark = brightness == Brightness.dark;
-    final surface =
-        dark ? KaripaPalette.midnight : KaripaPalette.contentBackground;
-    final container =
-        dark ? KaripaPalette.charcoal : KaripaPalette.supportingSurface;
-    final ink = dark ? KaripaPalette.ivory : KaripaPalette.midnight;
+    final background =
+        dark ? KaripaPalette.darkBackground : KaripaPalette.merino;
+    final cardSurface = dark ? KaripaPalette.ink : KaripaPalette.warmIvory;
+    final featureSurface =
+        dark ? KaripaPalette.darkFeature : KaripaPalette.paleBlue;
+    final selectedContainer = dark
+        ? Color.lerp(featureSurface, KaripaPalette.rockBlue, 0.13)!
+        : KaripaPalette.paleBlue;
+    final primary = dark ? KaripaPalette.rockBlue : KaripaPalette.veniceBlue;
+    final textPrimary = dark ? KaripaPalette.paleBlue : KaripaPalette.ink;
+    final textSecondary =
+        dark ? KaripaPalette.darkSecondaryText : KaripaPalette.ink;
+    final onSelected = dark ? textPrimary : primary;
+    final divider = Color.alphaBlend(
+      KaripaPalette.sageGreen.withValues(alpha: dark ? 0.12 : 0.18),
+      dark ? KaripaPalette.darkDivider : KaripaPalette.lightDivider,
+    );
+    final error =
+        dark ? KaripaStatusColors.darkError : KaripaStatusColors.lightError;
     return ColorScheme(
       brightness: brightness,
-      primary: KaripaPalette.coral,
-      onPrimary: KaripaPalette.midnight,
-      primaryContainer: KaripaPalette.coral,
-      onPrimaryContainer: KaripaPalette.midnight,
-      primaryFixed: KaripaPalette.coral,
-      primaryFixedDim: KaripaPalette.coral,
-      onPrimaryFixed: KaripaPalette.midnight,
-      onPrimaryFixedVariant: KaripaPalette.charcoal,
-      secondary: dark ? KaripaPalette.stone : KaripaPalette.charcoal,
-      onSecondary: dark ? KaripaPalette.midnight : KaripaPalette.ivory,
-      secondaryContainer: container,
-      onSecondaryContainer: ink,
-      secondaryFixed: KaripaPalette.stone,
-      secondaryFixedDim: KaripaPalette.stone,
-      onSecondaryFixed: KaripaPalette.midnight,
-      onSecondaryFixedVariant: KaripaPalette.charcoal,
-      tertiary: KaripaPalette.stone,
-      onTertiary: KaripaPalette.midnight,
-      tertiaryContainer: container,
-      onTertiaryContainer: ink,
-      tertiaryFixed: KaripaPalette.stone,
-      tertiaryFixedDim: KaripaPalette.stone,
-      onTertiaryFixed: KaripaPalette.midnight,
-      onTertiaryFixedVariant: KaripaPalette.charcoal,
-      error: dark ? KaripaPalette.coral : KaripaPalette.charcoal,
-      onError: dark ? KaripaPalette.midnight : KaripaPalette.ivory,
-      errorContainer: container,
-      onErrorContainer: ink,
-      surface: surface,
-      onSurface: ink,
-      surfaceDim: container,
-      surfaceBright: surface,
-      surfaceContainerLowest: surface,
-      surfaceContainerLow: surface,
-      surfaceContainer: container,
-      surfaceContainerHigh: container,
-      surfaceContainerHighest: container,
-      onSurfaceVariant: dark ? KaripaPalette.stone : KaripaPalette.charcoal,
-      outline: dark ? KaripaPalette.stone : KaripaPalette.charcoal,
-      outlineVariant: dark ? KaripaPalette.stone : KaripaPalette.charcoal,
-      inverseSurface: dark ? KaripaPalette.ivory : KaripaPalette.midnight,
-      onInverseSurface: dark ? KaripaPalette.midnight : KaripaPalette.ivory,
-      inversePrimary: dark ? KaripaPalette.midnight : KaripaPalette.coral,
-      shadow: KaripaPalette.midnight,
-      scrim: KaripaPalette.midnight,
-      surfaceTint: surface,
+      primary: primary,
+      onPrimary: dark ? KaripaPalette.ink : KaripaPalette.merino,
+      primaryContainer: featureSurface,
+      onPrimaryContainer: onSelected,
+      primaryFixed: KaripaPalette.paleBlue,
+      primaryFixedDim: KaripaPalette.rockBlue,
+      onPrimaryFixed: KaripaPalette.ink,
+      onPrimaryFixedVariant: KaripaPalette.ink,
+      secondary: KaripaPalette.rockBlue,
+      onSecondary: KaripaPalette.ink,
+      secondaryContainer: featureSurface,
+      onSecondaryContainer: textPrimary,
+      secondaryFixed: KaripaPalette.paleBlue,
+      secondaryFixedDim: KaripaPalette.rockBlue,
+      onSecondaryFixed: KaripaPalette.ink,
+      onSecondaryFixedVariant: KaripaPalette.ink,
+      tertiary: selectedContainer,
+      onTertiary: onSelected,
+      tertiaryContainer: selectedContainer,
+      onTertiaryContainer: onSelected,
+      tertiaryFixed: KaripaPalette.paleBlue,
+      tertiaryFixedDim: KaripaPalette.paleBlue,
+      onTertiaryFixed: KaripaPalette.veniceBlue,
+      onTertiaryFixedVariant: KaripaPalette.veniceBlue,
+      error: error,
+      onError: dark ? KaripaPalette.ink : KaripaPalette.merino,
+      errorContainer: dark
+          ? KaripaStatusColors.darkErrorContainer
+          : KaripaStatusColors.lightErrorContainer,
+      onErrorContainer: error,
+      surface: background,
+      onSurface: textPrimary,
+      surfaceDim: cardSurface,
+      surfaceBright: background,
+      surfaceContainerLowest: background,
+      surfaceContainerLow: cardSurface,
+      surfaceContainer: cardSurface,
+      surfaceContainerHigh: cardSurface,
+      surfaceContainerHighest: cardSurface,
+      onSurfaceVariant: textSecondary,
+      outline: dark ? KaripaPalette.darkOutline : KaripaPalette.lightOutline,
+      outlineVariant: divider,
+      inverseSurface: dark ? KaripaPalette.merino : KaripaPalette.ink,
+      onInverseSurface: dark ? KaripaPalette.ink : KaripaPalette.merino,
+      inversePrimary: dark ? KaripaPalette.veniceBlue : KaripaPalette.rockBlue,
+      shadow: KaripaPalette.ink,
+      scrim: KaripaPalette.ink,
+      surfaceTint: background,
     );
   }
 
-  static TextTheme _textTheme(Color ink, bool useGoogleFonts) {
+  static TextTheme _textTheme(ColorScheme scheme, bool useGoogleFonts) {
+    final heading = scheme.brightness == Brightness.dark
+        ? scheme.onSurface
+        : scheme.primary;
+
     TextStyle display(double size) {
       final style = TextStyle(
           fontSize: size,
           fontWeight: FontWeight.w800,
           height: 1.15,
           letterSpacing: -0.6,
-          color: ink);
+          color: heading);
       return useGoogleFonts
           ? GoogleFonts.manrope(textStyle: style)
           : style.copyWith(fontFamily: 'Manrope');
     }
 
-    TextStyle body(double size, FontWeight weight) {
+    TextStyle body(double size, FontWeight weight, {Color? color}) {
       final style = TextStyle(
-          fontSize: size, fontWeight: weight, height: 1.4, color: ink);
+          fontSize: size,
+          fontWeight: weight,
+          height: 1.4,
+          color: color ?? scheme.onSurface);
       return useGoogleFonts
           ? GoogleFonts.inter(textStyle: style)
           : style.copyWith(fontFamily: 'Inter');
@@ -469,9 +486,9 @@ class AppTheme {
       headlineLarge: display(32),
       headlineMedium: display(28),
       headlineSmall: display(24),
-      titleLarge: body(22, FontWeight.w700),
-      titleMedium: body(18, FontWeight.w700),
-      titleSmall: body(16, FontWeight.w700),
+      titleLarge: body(22, FontWeight.w700, color: heading),
+      titleMedium: body(18, FontWeight.w700, color: heading),
+      titleSmall: body(16, FontWeight.w700, color: heading),
       bodyLarge: body(18, FontWeight.w400),
       bodyMedium: body(16, FontWeight.w400),
       bodySmall: body(14, FontWeight.w400),

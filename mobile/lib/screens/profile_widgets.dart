@@ -7,12 +7,9 @@ class _ProfileSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: theme.brightness == Brightness.light
-          ? scheme.surface
-          : scheme.surfaceContainer,
+      color: scheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(AppRadii.panel),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),

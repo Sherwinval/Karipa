@@ -50,19 +50,12 @@ class HomeDashboard extends StatelessWidget {
     final units = context.watch<UnitPreferences>();
 
     return MainSection(
-      backgroundColor: theme.brightness == Brightness.light
-          ? KaripaPalette.homeBackground
-          : scheme.surface,
+      backgroundColor: scheme.surface,
       appBar: AppBar(
         automaticallyImplyLeading: MainTabScope.maybeOf(context) == null,
-        backgroundColor: KaripaPalette.navy,
-        foregroundColor: KaripaPalette.white,
         toolbarHeight: kToolbarHeight,
-        title: const KaripaLogo(
-          width: 148,
-          horizontal: true,
-          blendBackground: true,
-        ),
+        titleSpacing: AppSpacing.pageMargin(MediaQuery.sizeOf(context).width),
+        title: const KaripaLogo.toolbar(),
         actions: [
           Padding(
             padding: const EdgeInsetsDirectional.only(end: AppSpacing.sm),
@@ -71,7 +64,6 @@ class HomeDashboard extends StatelessWidget {
                   minWidth: AppSizes.touchTarget,
                   minHeight: AppSizes.touchTarget),
               tooltip: 'Open profile',
-              color: KaripaPalette.white,
               onPressed: onProfile,
               icon: const Icon(Icons.account_circle_outlined),
             ),
@@ -90,8 +82,8 @@ class HomeDashboard extends StatelessWidget {
             return SingleChildScrollView(
               key: const ValueKey('home-scroll'),
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(
-                  margin, AppSpacing.lg, margin, AppSpacing.xl),
+              padding: EdgeInsets.fromLTRB(margin, AppSpacing.lg, margin,
+                  AppSpacing.xl + MediaQuery.paddingOf(context).bottom),
               child: Center(
                 child: ConstrainedBox(
                   constraints:
@@ -136,7 +128,6 @@ class HomeDashboard extends StatelessWidget {
                             style: TextButton.styleFrom(
                               minimumSize: const Size(
                                   AppSizes.touchTarget, AppSizes.touchTarget),
-                              foregroundColor: scheme.onSurface,
                             ),
                             onPressed: onViewAll,
                             child: const Text('View all'),
@@ -176,10 +167,12 @@ class _HomeStart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final type = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final type = theme.textTheme;
+    final scheme = theme.colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: KaripaPalette.navy,
+        color: scheme.primaryContainer,
         borderRadius: BorderRadius.circular(AppRadii.panel),
       ),
       child: Padding(
@@ -188,17 +181,19 @@ class _HomeStart extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('Hello, $userName',
-                style: type.labelMedium?.copyWith(color: KaripaPalette.ivory)),
+                style: type.labelMedium
+                    ?.copyWith(color: scheme.onSecondaryContainer)),
             const SizedBox(height: AppSpacing.sm),
             Semantics(
               header: true,
               child: Text('Make your next move.',
                   style: type.headlineMedium
-                      ?.copyWith(color: KaripaPalette.white)),
+                      ?.copyWith(color: scheme.onPrimaryContainer)),
             ),
             const SizedBox(height: AppSpacing.xs),
             Text('Walk, jog, run, or cycle.',
-                style: type.bodyMedium?.copyWith(color: KaripaPalette.ivory)),
+                style: type.bodyMedium
+                    ?.copyWith(color: scheme.onSecondaryContainer)),
             const SizedBox(height: AppSpacing.lg),
             KaripaButton(
                 label: 'Start activity',
@@ -206,9 +201,7 @@ class _HomeStart extends StatelessWidget {
                 onPressed: onStart),
             const SizedBox(height: AppSpacing.sm),
             TextButton.icon(
-              style: TextButton.styleFrom(
-                  foregroundColor: KaripaPalette.ivory,
-                  minimumSize: const Size(48, 48)),
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
               onPressed: () => Navigator.pushNamed(context, '/favorites'),
               icon: const Icon(Icons.favorite_border),
               label: const Text('Saved routes', textAlign: TextAlign.center),
@@ -288,7 +281,7 @@ class _HomeStats extends StatelessWidget {
               );
             }),
             const SizedBox(height: AppSpacing.md),
-            Divider(height: 1, color: homeBoundary(scheme)),
+            Divider(height: 1, color: scheme.outlineVariant),
             ExpansionTile(
               minTileHeight: AppSizes.touchTarget,
               tilePadding: EdgeInsets.zero,
@@ -311,6 +304,7 @@ class _HomeStats extends StatelessWidget {
                         ? null
                         : 'Estimated calories unavailable',
                     style: theme.textTheme.labelLarge?.copyWith(
+                        color: scheme.primary,
                         fontFeatures: const [FontFeature.tabularFigures()]),
                   ),
                 ],
@@ -356,8 +350,10 @@ class _HomeMetric extends StatelessWidget {
           TextSpan(text: value, children: [
             if (unit != null) TextSpan(text: ' $unit', style: labelStyle),
           ]),
-          style: style
-              ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+          style: style?.copyWith(
+            color: theme.colorScheme.primary,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
         ),
       ],
     );

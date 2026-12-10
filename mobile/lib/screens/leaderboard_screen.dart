@@ -184,8 +184,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
         ],
       ),
       body: SafeArea(
+        bottom: false,
         child: LayoutBuilder(builder: (context, constraints) {
-          final pinSummary = constraints.maxHeight >= 420;
+          final clearance = MediaQuery.paddingOf(context).bottom;
+          final pinSummary = constraints.maxHeight - clearance >= 420;
           final summary =
               !_guest && !_isLoading && _error == null && current != null
                   ? YourWeeklyRankCard(
@@ -223,26 +225,27 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
               onRefresh: _loadLeaderboard,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.all(16),
+                padding: EdgeInsets.fromLTRB(16, 16, 16,
+                    16 + (pinSummary && summary != null ? 0 : clearance)),
                 children: [
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: colors.inverseSurface,
+                      color: colors.primaryContainer,
                       borderRadius: BorderRadius.circular(24),
                     ),
                     child: DefaultTextStyle(
                       style: theme.textTheme.bodyMedium!
-                          .copyWith(color: colors.onInverseSurface),
+                          .copyWith(color: colors.onSecondaryContainer),
                       child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Icon(Icons.leaderboard,
-                                color: colors.onInverseSurface, size: 32),
+                                color: colors.onPrimaryContainer, size: 32),
                             const SizedBox(height: 12),
                             Text('Move together this week',
                                 style: theme.textTheme.titleLarge?.copyWith(
-                                    color: colors.onInverseSurface,
+                                    color: colors.onPrimaryContainer,
                                     fontWeight: FontWeight.bold)),
                             const SizedBox(height: 8),
                             const Text(
@@ -257,7 +260,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                                     horizontal: 12, vertical: 8),
                                 decoration: BoxDecoration(
                                   border: Border.all(
-                                      color: colors.onInverseSurface),
+                                      color: colors.onPrimaryContainer),
                                   borderRadius: BorderRadius.circular(16),
                                 ),
                                 child: Text(board.countdown(_now)),
@@ -331,7 +334,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                 ],
               ),
             )),
-            if (pinSummary && summary != null) summary,
+            if (pinSummary && summary != null)
+              Padding(
+                  padding: EdgeInsets.only(bottom: clearance), child: summary),
           ]);
         }),
       ),

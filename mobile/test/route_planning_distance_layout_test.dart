@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:karipa/screens/route_planning_screen.dart';
+import 'package:karipa/theme/app_theme.dart';
 import 'package:karipa/theme/design_tokens.dart';
 
 void main() {
@@ -14,8 +15,11 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(
-      const MaterialApp(
-        home: RoutePlanningScreen(activity: 'walking'),
+      MaterialApp(
+        theme: ThemeData(
+            sliderTheme:
+                AppTheme.buildTheme(useGoogleFonts: false).sliderTheme),
+        home: const RoutePlanningScreen(activity: 'walking'),
       ),
     );
     await tester.pumpAndSettle();
@@ -89,8 +93,8 @@ void main() {
     expect(tester.widget<Slider>(sliderFinder).value, 3.0);
 
     final controlTheme = tester.widget<SliderTheme>(find.byType(SliderTheme));
-    expect(controlTheme.data.activeTrackColor, KaripaPalette.coral);
-    expect(controlTheme.data.thumbColor, KaripaPalette.coral);
+    expect(controlTheme.data.activeTrackColor, KaripaPalette.veniceBlue);
+    expect(controlTheme.data.thumbColor, KaripaPalette.veniceBlue);
     expect(find.byType(TextButton), findsWidgets);
     expect(find.byType(ChoiceChip), findsNWidgets(3));
 
@@ -159,9 +163,7 @@ void main() {
     });
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: RoutePlanningScreen(activity: 'walking'),
-      ),
+      const MaterialApp(home: RoutePlanningScreen(activity: 'walking')),
     );
     await tester.pumpAndSettle();
 
@@ -219,9 +221,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(
-      const MaterialApp(
-        home: RoutePlanningScreen(activity: 'walking'),
-      ),
+      const MaterialApp(home: RoutePlanningScreen(activity: 'walking')),
     );
     await tester.pumpAndSettle();
 

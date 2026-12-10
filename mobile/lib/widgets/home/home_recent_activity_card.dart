@@ -38,8 +38,10 @@ class HomeRecentActivityCard extends StatelessWidget {
         : 'Est. $calories kcal';
     final muted =
         theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant);
-    final metric = theme.textTheme.labelLarge
-        ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
+    final metric = theme.textTheme.labelLarge?.copyWith(
+      color: scheme.primary,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
 
     return Semantics(
       button: true,

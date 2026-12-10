@@ -203,7 +203,11 @@ class _RouteMetric extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant)),
             const SizedBox(height: AppSpacing.xs),
-            Text(value, style: Theme.of(context).textTheme.headlineSmall),
+            Text(value,
+                style: Theme.of(context)
+                    .textTheme
+                    .headlineSmall
+                    ?.copyWith(color: Theme.of(context).colorScheme.primary)),
           ],
         ),
       );

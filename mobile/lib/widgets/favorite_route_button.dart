@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/route_model.dart';
 import '../services/favorite_routes_provider.dart';
-import '../theme/design_tokens.dart';
 
 class FavoriteRouteButton extends StatelessWidget {
   const FavoriteRouteButton({super.key, required this.route});
@@ -17,7 +16,6 @@ class FavoriteRouteButton extends StatelessWidget {
       toggled: selected,
       child: IconButton(
         tooltip: selected ? 'Remove from saved routes' : 'Save route',
-        color: selected ? KaripaPalette.coral : null,
         icon: Icon(selected ? Icons.favorite : Icons.favorite_border),
         onPressed: favorites == null ||
                 favorites.loading ||

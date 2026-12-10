@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../theme/design_tokens.dart';
 
 class ActivitySetupScreen extends StatefulWidget {
   final String activityType;
@@ -57,20 +56,19 @@ class _ActivitySetupScreenState extends State<ActivitySetupScreen> {
               onPressed: _isGenerating ? null : _generateRoute,
               style: ElevatedButton.styleFrom(
                 minimumSize: const Size.fromHeight(50),
-                backgroundColor: KaripaPalette.coral,
-                foregroundColor: KaripaPalette.midnight,
               ),
               child: _isGenerating
-                  ? const Row(
+                  ? Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         SizedBox(
                             width: 20,
                             height: 20,
                             child: CircularProgressIndicator(
-                                color: KaripaPalette.midnight, strokeWidth: 2)),
-                        SizedBox(width: 12),
-                        Text('Generating your route...'),
+                                color: Theme.of(context).disabledColor,
+                                strokeWidth: 2)),
+                        const SizedBox(width: 12),
+                        const Text('Generating your route...'),
                       ],
                     )
                   : const Text('Generate Route'),

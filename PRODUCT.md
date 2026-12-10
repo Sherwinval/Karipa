@@ -41,7 +41,7 @@ Users either plan a route or start recording without a route or target. Recordin
 
 The product name is Karipa.
 
-Current source tokens use orange `#FF5A24`, navy `#1A1E27`, white content, warm Home `#F6F5F1`, stone, ivory, and charcoal. These conflict with coral `#FF5A49` / midnight `#0C0B10` in [mobile instructions](mobile/AGENTS.md) and older design references. This documents implementation, not approval of a replacement palette.
+Use Merino for light-mode pages and navigation, Warm Ivory for cards and forms, Pale Blue for the Home hero, and Venice Blue for primary actions, headings, and metrics. Keep Rock Blue details and Olive and Sage accents small. Dark mode uses Ink-derived surfaces and lighter blue foregrounds. The [Karipa design system](docs/karipa-design-system.md) specifies exact values, role mappings, contrast, and functional status colors.
 
 ## Evidence on Hand
 

@@ -70,12 +70,9 @@ class RouteComparisonBanner extends StatelessWidget {
         container: true,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: Color.alphaBlend(
-                colors.surfaceContainer.withValues(alpha: 0.45),
-                colors.surface),
+            color: colors.surfaceContainerLow,
             borderRadius: BorderRadius.circular(AppRadii.panel),
-            border:
-                Border.all(color: colors.outlineVariant.withValues(alpha: 0.5)),
+            border: Border.all(color: colors.outlineVariant),
           ),
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.lg),

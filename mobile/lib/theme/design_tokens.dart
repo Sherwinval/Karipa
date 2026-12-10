@@ -1,31 +1,37 @@
 import 'package:flutter/material.dart';
 
-/// Stage 1 Karipa identity, paired with the unmodified official artwork.
+/// Approved Karipa palette. AppTheme maps these colors to Material roles.
 abstract final class KaripaPalette {
-  static const white = Color(0xFFFFFFFF);
-  static const contentBackground = white;
+  static const merino = Color(0xFFF5EEDD);
+  static const warmIvory = Color(0xFFE7E5D7);
+  static const rockBlue = Color(0xFF84B3CE);
+  static const veniceBlue = Color(0xFF16587B);
+  static const softOlive = Color(0xFFADBA5E);
+  static const sageGreen = Color(0xFF869A69);
+  static const paleBlue = Color(0xFFDCEAF1);
+  static const ink = Color(0xFF203238);
 
-  /// Warm light-mode canvas used only by Home; content surfaces stay white.
-  static const homeBackground = Color(0xFFF6F5F1);
-  static const supportingSurface = ivory;
-  static const orange = Color(0xFFFF5A24);
-  static const navy = Color(0xFF1A1E27);
-  // Compatibility names used by existing screens and theme roles.
-  static const coral = orange;
-  static const midnight = navy;
-  static const stone = Color(0xFFCFCDBE);
-  static const ivory = Color(0xFFE3E0D3);
-  static const charcoal = Color(0xFF2B2B2B);
+  static const darkBackground = Color(0xFF14242D);
+  static const darkFeature = Color(0xFF223743);
+  static const darkSecondaryText = Color(0xFFBACED5);
+  static const lightOutline = Color(0xFF60777B);
+  static const darkOutline = Color(0xFF829BA5);
+  static const lightDivider = Color(0xFFA2AFA8);
+  static const darkDivider = Color(0xFF526B75);
+  static const lightDisabled = Color(0xFFD6DAD0);
+  static const darkDisabled = Color(0xFF344954);
+}
 
-  static const values = [white, coral, midnight, stone, ivory, charcoal];
-
-  /// Keeps legacy optional color arguments source-compatible without carrying
-  /// their old decorative palette into shared components.
-  static Color approvedOr(Color? requested, Color fallback) =>
-      values.contains(requested) ? requested! : fallback;
-
-  static Color onFill(Color fill) =>
-      fill == midnight || fill == charcoal ? ivory : midnight;
+/// Functional feedback colors shared by the light and dark themes.
+abstract final class KaripaStatusColors {
+  static const lightError = Color(0xFF9A332A);
+  static const darkError = Color(0xFFFFB4A9);
+  static const lightErrorContainer = Color(0xFFF5DDD8);
+  static const darkErrorContainer = Color(0xFF492A2B);
+  static const lightSuccess = Color(0xFF426238);
+  static const darkSuccess = Color(0xFFBAD09A);
+  static const lightWarning = Color(0xFF755316);
+  static const darkWarning = Color(0xFFEAC581);
 }
 
 abstract final class AppSpacing {

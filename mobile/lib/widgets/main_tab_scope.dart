@@ -26,6 +26,7 @@ class MainTabScope extends InheritedWidget {
 
 /// Lets a section retain its standalone entry point while the main shell owns
 /// the Scaffold, keyboard resizing and bottom navigation when it is hosted.
+/// Section scrollables use the Scaffold's bottom padding as end clearance.
 class MainSection extends StatelessWidget {
   const MainSection({
     super.key,
@@ -46,6 +47,7 @@ class MainSection extends StatelessWidget {
       return Scaffold(
         backgroundColor: backgroundColor,
         appBar: appBar,
+        extendBody: bottomNavigationBar != null,
         body: body,
         bottomNavigationBar: bottomNavigationBar,
       );
@@ -64,7 +66,6 @@ class MainSection extends StatelessWidget {
             child: MediaQuery.removePadding(
               context: context,
               removeTop: true,
-              removeBottom: true,
               child: SafeArea(top: false, bottom: false, child: body),
             ),
           ),

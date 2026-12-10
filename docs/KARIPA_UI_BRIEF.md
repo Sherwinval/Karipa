@@ -1,19 +1,15 @@
-# Karipa UI foundation — Stage 1
+# Karipa UI foundation
+
 Karipa is the project, technical, and user-facing identity.
 Represent walking, jogging, running, and cycling equally.
-Primary orange: #FF5A24 for energetic actions and accents.
-Deep navy: #1A1E27 for brand backgrounds, dark mode, and light-mode ink.
-Clean content surface: #FFFFFF; supporting ivory: #E3E0D3.
-Stone #CFCDBE and charcoal #2B2B2B support borders and secondary content.
-Use ColorScheme and KaripaColors roles rather than per-screen palettes.
-Legacy coral/midnight identifiers alias orange/navy for compatibility.
-Use navy foregrounds on orange controls; avoid small white text on orange.
+Light mode uses Merino for pages and navigation, Warm Ivory for cards, Pale Blue for the Home hero, and Venice Blue for primary actions. Use blue for selected controls and the shared glass navigation. Keep Olive and Sage in supporting roles. Dark mode uses Ink-derived surfaces and neutral-light text, with Rock Blue for interaction and key metrics. Use shared `ColorScheme` and `KaripaColors` roles. Exact values, status exceptions, and checked contrast pairs are in the [approved design system](karipa-design-system.md).
+
 Official assets: mobile/assets/branding/karipa-logo.png and karipa-wordmark.png.
-Both PNGs are fully opaque, with baked-in textured navy backgrounds.
+Both PNGs are fully opaque, with baked-in textured dark backgrounds.
 Preserve artwork, backgrounds, aspect ratios, and internal whitespace.
 Never crop, recolor, stretch, or remove the official backgrounds.
 KaripaLogo provides the emblem and optional wordmark with one semantic label.
-Splash uses a navy canvas, official lockup, and orange loading indicator.
+Splash uses the themed page surface, official lockup, and primary-colored loading indicator.
 Typography: existing Manrope headings and Inter body styles.
 Spacing: existing 4/8/12/16/24/32/48 logical-pixel tokens.
 Corners: existing 12px controls, 16px panels, and 24px cards.

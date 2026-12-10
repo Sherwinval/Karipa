@@ -6,17 +6,13 @@ extension _RoutePlanningView on _RoutePlanningScreenState {
     final colorScheme = Theme.of(context).colorScheme;
     final hasInvalidCustomDistance = _hasInvalidCustomDistance;
     return Scaffold(
-      backgroundColor: colorScheme.brightness == Brightness.light
-          ? const Color(0xFFF5F4EF)
-          : colorScheme.surface,
+      backgroundColor: colorScheme.surface,
       appBar: AppBar(
         title: Text(
           'Plan ${widget.activity.isEmpty ? 'Activity' : widget.activity[0].toUpperCase() + widget.activity.substring(1).toLowerCase()}',
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
-        backgroundColor: colorScheme.brightness == Brightness.light
-            ? const Color(0xFFF5F4EF)
-            : colorScheme.surface,
+        backgroundColor: colorScheme.surface,
         elevation: 0,
       ),
       bottomNavigationBar: Padding(
@@ -39,27 +35,25 @@ extension _RoutePlanningView on _RoutePlanningScreenState {
                               ? null
                               : _handleGenerateRoutes,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: KaripaPalette.coral,
-                            foregroundColor: KaripaPalette.midnight,
                             minimumSize: const Size.fromHeight(54),
                             shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(14)),
                             elevation: 0,
-                            side: BorderSide.none,
                           ),
                           child: _isGenerating
-                              ? const Row(
+                              ? Row(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     SizedBox(
                                       width: 20,
                                       height: 20,
                                       child: CircularProgressIndicator(
-                                          color: KaripaPalette.midnight,
+                                          color:
+                                              Theme.of(context).disabledColor,
                                           strokeWidth: 2),
                                     ),
-                                    SizedBox(width: 12),
-                                    Flexible(
+                                    const SizedBox(width: 12),
+                                    const Flexible(
                                       child: Text(
                                           'Generating & Ranking Routes...',
                                           style: TextStyle(
@@ -123,8 +117,7 @@ extension _RoutePlanningView on _RoutePlanningScreenState {
                               style: TextStyle(
                                   fontSize: 17,
                                   fontWeight: FontWeight.bold,
-                                  color:
-                                      Theme.of(context).colorScheme.onSurface),
+                                  color: colorScheme.primary),
                             ),
                           ),
                         ],
@@ -189,16 +182,14 @@ extension _RoutePlanningView on _RoutePlanningScreenState {
                   padding: const EdgeInsets.all(14),
                   margin: const EdgeInsets.only(bottom: 20),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainer,
+                    color: colorScheme.errorContainer,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                        color: Theme.of(context).colorScheme.outline),
+                    border: Border.all(color: colorScheme.error),
                   ),
                   child: Row(
                     children: [
                       Icon(Icons.error_outline,
-                          color: Theme.of(context).colorScheme.onSurface,
-                          size: 20),
+                          color: colorScheme.onErrorContainer, size: 20),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Semantics(
@@ -206,8 +197,7 @@ extension _RoutePlanningView on _RoutePlanningScreenState {
                             child: Text(
                               _errorMessage!,
                               style: TextStyle(
-                                  color:
-                                      Theme.of(context).colorScheme.onSurface,
+                                  color: colorScheme.onErrorContainer,
                                   fontSize: 13),
                             )),
                       ),
@@ -226,12 +216,9 @@ extension _RoutePlanningView on _RoutePlanningScreenState {
   BoxDecoration _panelDecoration(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return BoxDecoration(
-      color: scheme.surface,
+      color: scheme.surfaceContainerLow,
       borderRadius: BorderRadius.circular(AppRadii.panel),
-      border: Border.all(
-          color: scheme.brightness == Brightness.light
-              ? const Color(0xFFDDDAD2)
-              : scheme.outlineVariant),
+      border: Border.all(color: scheme.outlineVariant),
     );
   }
 }

@@ -17,12 +17,8 @@ class LeaderboardEntryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    const medals = [Color(0xFFD4AF37), Color(0xFFC0C0C0), Color(0xFFCD7F32)];
     return Card(
       key: ValueKey('leaderboard-rank-${entry.rank}'),
-      color: entry.isCurrentUser
-          ? colors.primaryContainer.withValues(alpha: 0.2)
-          : null,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
@@ -35,8 +31,7 @@ class LeaderboardEntryCard extends StatelessWidget {
           Column(children: [
             _ProfileAvatar(entry: entry),
             const SizedBox(height: 8),
-            if (podium)
-              Icon(Icons.emoji_events, color: medals[entry.rank! - 1]),
+            if (podium) Icon(Icons.emoji_events, color: colors.primary),
             Text('#${entry.rank}',
                 style: const TextStyle(fontWeight: FontWeight.bold)),
           ]),

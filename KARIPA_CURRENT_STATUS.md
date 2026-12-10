@@ -61,13 +61,12 @@ The [weekly leaderboard](backend/src/routes/activities.ts) requires authenticati
 
 The backend recalculates submitted calories and checks metadata completeness/version, duration and speed consistency. It does not independently derive distance from GPS entries or verify the submitted weight against current profile weight. Mobile minimum movement thresholds are stronger than the backend's positive-distance/duration checks. No adviser approval, validated all-four-activity method, or medical accuracy evidence was found in the reviewed material; tracking explicitly says adviser review is pending.
 
-## Design conflicts and historical discrepancies
+## Design references and historical discrepancies
 
-| Reference | Conflict with current source | Status |
+| Reference | Finding | Status |
 | --- | --- | --- |
-| [mobile instructions](mobile/AGENTS.md), [design system](docs/karipa-design-system.md) | Specify coral `#FF5A49` and midnight `#0C0B10`; [live tokens](mobile/lib/theme/design_tokens.dart) use coral→orange `#FF5A24`, midnight→navy `#1A1E27`, plus Home `#F6F5F1`. | Unresolved approval/reference conflict. No palette chosen by this review. |
-| Design-system foundation | Describes ivory page, five colors, forced light, no green/red map hue. Current theme uses white light content, an active toggle, and map marker colors outside that palette. | Historical scope is outdated; old contrast ratios cannot certify current colors. |
-| [Palette report](docs/frontend-palette-report.md) | White/supporting beige and toggle align in part, but its exact coral value differs from live tokens. | Preserve report as a historical observation, not current palette proof. |
+| [Mobile instructions](mobile/AGENTS.md), [design system](docs/karipa-design-system.md) | The approved light and dark palettes now supersede earlier specifications. | Use the current roles from the design system. |
+| [Palette report](docs/frontend-palette-report.md) | Historical palette implementation and test results. | Its checks cover the scope of that report. |
 | Older phase scope/adoption statements | Later Home/shared-screen implementations and selection/recording flows exist. | Phase instructions quoted in documents are historical, not a new authorization. |
 | [Mobile README](mobile/README.md) | Project link points to `../README.md#setup`, while root README uses “Quick start.” | Known pre-existing anchor mismatch; outside this edit scope. |
 
@@ -83,7 +82,7 @@ Current review validation is limited to source inspection, relative-link checkin
 
 1. **Persistence blocker:** resolve the jogging/running calorie speed contract at the responsible layer, then validate full mobile-to-account saves with available and unavailable calories, retries, and all four activities. This documentation task does not authorize code changes.
 2. **Academic decision:** confirm the gross-versus-net method, category citations, speed/context requirements, and adviser acceptance. Decide how walking/cycling evidence could support estimates; retain unavailable values until that decision is implemented and validated.
-3. **Design decision:** reconcile the orange/navy/Home tokens with mobile instructions and design references, then recheck contrast, markers, and narrow/enlarged-text layouts using the confirmed palette. Do not silently reinterpret historical approval.
+3. **Design verification:** use the approved design system when validating map visibility, compact layouts, and enlarged text on supported devices.
 4. **Routing validation:** verify real regional ORS and optional Valhalla coverage, costing behavior and preference limits, target tolerance outcomes, pedestrian duration wording, map attribution, and network-failure handling. Decide whether notes/AI endpoints should be exposed in mobile; no new AI scope is approved here.
 5. **Recording/storage validation:** verify foreground/pause/manual-resume, permission loss, poor GPS, explicit review/discard, guest versus account history, expired tokens, and deletion on a device. Decide reusable planned-route geometry/library scope and whether draft recovery, guest import, or offline synchronization belong on the roadmap.
 6. **Evidence upkeep:** recover/reconcile missing master history if available; after separately authorized checks, update this snapshot with dated actual results and reconcile stale setup/design references without rewriting historical phase reports.

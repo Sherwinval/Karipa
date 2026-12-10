@@ -1,6 +1,6 @@
 # Karipa Phase 1 implementation report
 
-Completed 2026-10-11 (Asia/Manila). Scope: approved five-color shared theme, presentation components, focused tests, and documentation. No screen redesign, backend/API/database change, dependency installation, commit, or push was performed.
+Completed 2026-10-11 (Asia/Manila). Scope: the shared theme approved for that phase, presentation components, focused tests, and documentation. No screen redesign, backend/API/database change, dependency installation, commit, or push was performed.
 
 ## Baseline and scope
 
@@ -10,7 +10,7 @@ During work, `.idea/caches/deviceStreaming.xml` also became modified outside the
 
 ## Implementation
 
-- Exact tokens: coral `#FF5A49`, midnight `#0C0B10`, stone `#CFCDBE`, ivory `#E3E0D3`, charcoal `#2B2B2B`. No additional brand/semantic colors, mint, teal, green, or seed-generated tones in the shared theme/widgets.
+- Phase 1 implemented its approved shared theme. Use the [current design system](karipa-design-system.md) for today's palette and functional colors.
 - Explicit light and dark Material 3 roles, component themes, preserved `KaripaColors` extension, route/metric/disabled semantic getters, and consistent spacing/radii/sizes.
 - Manrope display/headline scale 24–48; Inter body/title/label scale 14–22. Prominent metrics use 40, normal metric values 24, with tabular figures and visible units.
 - Spacing 4/8/12/16/24/32/48; control/panel/card radii 12/16/24; 56-high actions and 48-pixel minimum touch targets.
@@ -27,7 +27,7 @@ Relative to the beginning of this phase (some documents were still untracked Pha
 | `mobile/lib/theme/app_theme.dart` | Updated Material schemes, typography, extension values/getters, and shared component themes |
 | `mobile/lib/theme/design_tokens.dart` | Added exact brand, spacing, radius, and size constants |
 | `mobile/lib/widgets/metric_tile.dart` | Updated compatible readable metric presentation and semantics |
-| `mobile/lib/widgets/status_badge.dart` | Updated compatible neutral/coral badge presentation |
+| `mobile/lib/widgets/status_badge.dart` | Updated the shared badge presentation |
 | `mobile/lib/widgets/route_map_widget.dart` | Updated presentation colors/casing and recenter/endpoint accessibility |
 | `mobile/lib/widgets/karipa_button.dart` | Added primary/secondary action presentation |
 | `mobile/lib/widgets/activity_selection_card.dart` | Added activity choice presentation |
@@ -67,22 +67,22 @@ The focused harness disables Google Fonts network loading and uses test font ren
 
 ## Contrast findings
 
-Midnight/coral is 6.36:1; ivory/midnight 14.82:1; charcoal/ivory 10.70:1; charcoal/stone 8.85:1. White/coral is only 3.08:1, and coral/ivory only 2.33:1. Accordingly, primary labels are dark, light-theme links/errors are dark, selected coral controls have contrasting boundaries, and statuses use icons/text without introducing hues. Full role mappings and limitations are in the [design-system guide](karipa-design-system.md).
+Phase 1 calculated text and control contrast for its shared component colors. Those checks apply to the historical implementation. See the [current design system](karipa-design-system.md) for current pairs.
 
 ## Limitations and preserved issues
 
-- Shared styling is active wherever inherited or where existing metric/status/map widgets are used. Home, planning, tracking, history, auth, and other screen layouts were not redesigned. Sixteen screen files still contain legacy teal/green styling; their gradual migration belongs to later approved phases.
-- Light mode is still forced in `main.dart`; the dark theme is a tested component foundation for later dashboard work, not an app-wide dark-mode feature.
+- Shared styling is active wherever inherited or where existing metric/status/map widgets are used. Home, planning, tracking, history, auth, and other screen layouts were not redesigned. At the end of Phase 1, sixteen screen files still had local color overrides.
+- Phase 1 forced light mode in `main.dart`. Its dark-theme checks covered shared components.
 - Existing parent Rows/fixed layouts may overflow with large text even though isolated new components pass; screen integration requires its own tests. Real Manrope/Inter rendering, tile contrast, and outdoor visibility remain to be checked.
 - Initial Phase 0 device checks found Android tooling gaps and no connected Android device. Phase 1 did not repair tooling or re-run doctor/device discovery; this report does not assert current device availability.
 - Existing smoke timer, ignored lockfile/reproducibility concerns, save-failure/success-message mismatch, guest persistence uncertainty, limited live GPS feedback, assumed calorie weight, unused screens, and runner-specific wording remain documented in Phase 0.
 - The map widget's existing absence of an explicit attribution overlay remains a release-review item. No geographic source or map functionality was changed.
-- Additional semantic colors, new assets/packages, and full-screen redesign require separate authorization. No new colors were needed for the tested shared components.
+- Phase 1 validation covered shared components. New assets, dependencies, and full-screen redesign remained outside its approval.
 
 ## Protected-boundary confirmation and next step
 
 Backend, AI, database schemas/migrations/configuration, services, models, API contracts, auth/GPS/calculation/save logic, navigation, package identifiers, dependencies, and the local lockfile remain unchanged by Phase 1. No backend tests, migrations, database writes, commits, or pushes were run.
 
-Recommended Phase 2: redesign Home only, using a local midnight theme, bold Manrope hierarchy, coral existing primary action, warm cards, and the current activity metrics/data. Preserve every callback, guest/auth condition, route argument, and bottom-navigation behavior. Validate small widths, enlarged text, guest/authenticated/loading/empty/error states, actual fonts, and a supported device before proposing another screen.
+Phase 1 proposed a Home-only follow-up using the existing Manrope hierarchy, primary action, and metrics. It called for preserving callbacks, guest and account conditions, route arguments, and bottom navigation, with separate checks at small widths and enlarged text, across guest and account states, and on a supported device.
 
-**Stop point:** shared Phase 1 foundations are complete. Await explicit user approval before Phase 2.
+Phase 1 ended at the shared foundations. The later Home work is documented in the [Phase 2 report](frontend-phase2-report.md).

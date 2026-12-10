@@ -142,10 +142,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     final units = context.watch<UnitPreferences>();
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final canvas = theme.brightness == Brightness.light
-        ? Color.alphaBlend(
-            colors.surfaceContainer.withValues(alpha: 0.24), colors.surface)
-        : colors.surface;
+    final canvas = colors.surface;
     return Scaffold(
       backgroundColor: canvas,
       appBar: routeAppBar(context, 'Saved routes',

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../theme/app_theme.dart';
 import '../../theme/design_tokens.dart';
 
 class ActivitySaveActions extends StatelessWidget {
@@ -31,7 +32,6 @@ class ActivitySaveActions extends StatelessWidget {
     );
     final secondaryStyle = TextButton.styleFrom(
       minimumSize: const Size.fromHeight(AppSizes.touchTarget),
-      foregroundColor: scheme.onSurface,
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
         vertical: AppSpacing.sm,
@@ -56,7 +56,8 @@ class ActivitySaveActions extends StatelessWidget {
             liveRegion: true,
             child: Text(
               savedLocally ? 'Saved on this device' : 'Saved to your account',
-              style: theme.textTheme.titleMedium,
+              style: theme.textTheme.titleMedium
+                  ?.copyWith(color: KaripaColors.of(context).success),
             ),
           ),
           const SizedBox(height: AppSpacing.md),

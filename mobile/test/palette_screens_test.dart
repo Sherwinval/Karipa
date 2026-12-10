@@ -13,6 +13,7 @@ import 'package:karipa/services/theme_service.dart';
 import 'package:karipa/services/unit_preferences.dart';
 import 'package:karipa/models/route_model.dart';
 import 'package:karipa/screens/home_screen.dart';
+import 'package:karipa/screens/main_navigation_shell.dart';
 import 'package:karipa/screens/login_screen.dart';
 import 'package:karipa/screens/register_screen.dart';
 import 'package:karipa/screens/otp_screen.dart';
@@ -26,6 +27,7 @@ import 'package:karipa/screens/recommended_routes_screen.dart';
 import 'package:karipa/screens/activity_complete_screen.dart';
 
 void main() {
+  const captureGlass = bool.fromEnvironment('GLASS_CAPTURE');
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
     var sdk = File(Platform.resolvedExecutable).parent;
@@ -60,6 +62,12 @@ void main() {
     'durationSeconds': 3600,
   });
   final screens = <String, Widget>{
+    if (captureGlass) ...{
+      'tab-home': const MainNavigationShell(),
+      'tab-leaderboard': const MainNavigationShell(initialIndex: 1),
+      'tab-history': const MainNavigationShell(initialIndex: 2),
+      'tab-profile': const MainNavigationShell(initialIndex: 3),
+    },
     'home': const HomeScreen(),
     'login': const LoginScreen(),
     'register': const RegisterScreen(),
@@ -84,23 +92,54 @@ void main() {
         route: route,
         gpsPoints: const []),
   };
-  test('white content, beige supporting surfaces, coral actions', () {
+  test('approved light and dark role mappings reach themed components', () {
     final t = AppTheme.buildTheme(useGoogleFonts: false);
-    expect(t.scaffoldBackgroundColor, KaripaPalette.white);
-    expect(t.cardTheme.color, KaripaPalette.white);
-    expect(t.inputDecorationTheme.fillColor, KaripaPalette.white);
-    expect(t.dialogTheme.backgroundColor, KaripaPalette.white);
-    expect(t.bottomNavigationBarTheme.backgroundColor, KaripaPalette.ivory);
-    expect(t.drawerTheme.backgroundColor, KaripaPalette.ivory);
-    expect(t.navigationRailTheme.backgroundColor, KaripaPalette.ivory);
-    expect(t.colorScheme.primary, KaripaPalette.coral);
+    expect(t.scaffoldBackgroundColor, KaripaPalette.merino);
+    expect(t.appBarTheme.backgroundColor, KaripaPalette.merino);
+    expect(t.cardTheme.color, KaripaPalette.warmIvory);
+    expect(t.inputDecorationTheme.fillColor, KaripaPalette.warmIvory);
+    expect(t.dialogTheme.backgroundColor, KaripaPalette.warmIvory);
+    expect(t.bottomNavigationBarTheme.backgroundColor, KaripaPalette.merino);
+    expect(t.drawerTheme.backgroundColor, KaripaPalette.merino);
+    expect(t.navigationRailTheme.backgroundColor, KaripaPalette.merino);
+    expect(t.navigationBarTheme.indicatorColor, KaripaPalette.paleBlue);
+    expect(t.chipTheme.selectedColor, KaripaPalette.paleBlue);
+    expect(t.colorScheme.onTertiaryContainer, KaripaPalette.veniceBlue);
+    expect(t.colorScheme.primary, KaripaPalette.veniceBlue);
+    expect(t.colorScheme.onPrimary, KaripaPalette.merino);
+    expect(t.colorScheme.primaryContainer, KaripaPalette.paleBlue);
+
+    final dark =
+        AppTheme.buildTheme(brightness: Brightness.dark, useGoogleFonts: false);
+    expect(dark.scaffoldBackgroundColor, KaripaPalette.darkBackground);
+    expect(dark.cardTheme.color, KaripaPalette.ink);
+    expect(dark.colorScheme.primaryContainer, KaripaPalette.darkFeature);
+    expect(dark.colorScheme.primary, KaripaPalette.rockBlue);
+    expect(dark.colorScheme.onPrimary, KaripaPalette.ink);
+    expect(dark.colorScheme.onTertiaryContainer, KaripaPalette.paleBlue);
+    expect(dark.textTheme.titleMedium?.color, KaripaPalette.paleBlue);
   });
-  for (final width in [390.0, 1280.0]) {
+  for (final (width, scale) in [(320.0, 2.0), (390.0, 1.0), (1280.0, 1.0)]) {
     for (final brightness in Brightness.values) {
       for (final entry in screens.entries) {
-        testWidgets('${entry.key} $width ${brightness.name}', (tester) async {
+        if (scale == 2 &&
+            !['home', 'login', 'planning'].contains(entry.key) &&
+            !entry.key.startsWith('tab-')) {
+          continue;
+        }
+        if (width == 1280 && entry.key.startsWith('tab-')) continue;
+        final variant = '${entry.key} $width ${brightness.name}';
+        testWidgets(scale == 1 ? variant : '$variant at ${scale * 100}% text',
+            (tester) async {
           tester.view.devicePixelRatio = 1;
           tester.view.physicalSize = Size(width, 900);
+          if (entry.key.startsWith('tab-')) {
+            tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+            tester.view.viewPadding =
+                const FakeViewPadding(top: 24, bottom: 24);
+            addTearDown(tester.view.resetPadding);
+            addTearDown(tester.view.resetViewPadding);
+          }
           addTearDown(tester.view.resetPhysicalSize);
           addTearDown(tester.view.resetDevicePixelRatio);
           SharedPreferences.setMockInitialValues({'isGuest': true});
@@ -108,7 +147,9 @@ void main() {
           await tester.pumpWidget(MultiProvider(
             providers: [
               ChangeNotifierProvider(create: (_) => AuthService()),
-              ChangeNotifierProvider(create: (_) => ThemeService()),
+              ChangeNotifierProvider(
+                  create: (_) => ThemeService()
+                    ..toggleTheme(brightness == Brightness.dark)),
               ChangeNotifierProvider(create: (_) => UnitPreferences()),
             ],
             child: RepaintBoundary(
@@ -117,6 +158,12 @@ void main() {
                   debugShowCheckedModeBanner: false,
                   theme: AppTheme.buildTheme(
                       brightness: brightness, useGoogleFonts: false),
+                  builder: (context, child) => MediaQuery(
+                    data: MediaQuery.of(context).copyWith(
+                      textScaler: TextScaler.linear(scale),
+                    ),
+                    child: child!,
+                  ),
                   home: entry.value,
                 )),
           ));
@@ -132,27 +179,60 @@ void main() {
             expect(find.byType(AlertDialog), findsOneWidget);
           }
           expect(tester.takeException(), isNull);
+          if (entry.key == 'planning') {
+            final selected = find.byWidgetPredicate(
+                (widget) => widget is ChoiceChip && widget.selected);
+            final label =
+                find.descendant(of: selected, matching: find.byType(Text));
+            final context = tester.element(label);
+            expect(DefaultTextStyle.of(context).style.color,
+                Theme.of(context).colorScheme.onTertiaryContainer);
+            expect(tester.widget<ChoiceChip>(selected).showCheckmark, isTrue);
+          }
           for (final element in find.byType(ElevatedButton).evaluate()) {
             final button = element.widget as ElevatedButton;
-            final style = Theme.of(element)
-                .elevatedButtonTheme
-                .style!
-                .merge(button.style);
-            final fill = style.backgroundColor!.resolve({})!;
-            final ink = style.foregroundColor!.resolve({})!;
+            final themeStyle = Theme.of(element).elevatedButtonTheme.style!;
+            final style = button.style?.merge(themeStyle) ?? themeStyle;
+            final states =
+                button.enabled ? <WidgetState>{} : {WidgetState.disabled};
+            final fill = style.backgroundColor!.resolve(states)!;
+            final ink = style.foregroundColor!.resolve(states)!;
             final values = [fill.computeLuminance(), ink.computeLuminance()]
               ..sort();
             expect((values.last + 0.05) / (values.first + 0.05),
                 greaterThanOrEqualTo(4.5));
           }
-          if (const bool.fromEnvironment('PALETTE_CAPTURE')) {
+          if (captureGlass || const bool.fromEnvironment('PALETTE_CAPTURE')) {
+            if (captureGlass && entry.key == 'tab-profile') {
+              await tester.drag(find.byType(SingleChildScrollView).first,
+                  const Offset(0, -96));
+              await tester.pumpAndSettle();
+            }
+            if (entry.key == 'home' ||
+                entry.key == 'tab-home' ||
+                entry.key == 'login' ||
+                entry.key == 'register') {
+              await tester.runAsync(() async {
+                final context = boundary.currentContext!;
+                for (final asset in [
+                  'karipa-logo.png',
+                  'karipa-wordmark.png'
+                ]) {
+                  await precacheImage(
+                      AssetImage('assets/branding/$asset'), context);
+                }
+              });
+              await tester.pump();
+            }
             await tester.runAsync(() async {
               final render = boundary.currentContext!.findRenderObject()!
                   as RenderRepaintBoundary;
               final image = await render.toImage();
               final bytes =
                   await image.toByteData(format: ui.ImageByteFormat.png);
-              final directory = Directory('build/palette-review')
+              final directory = Directory(captureGlass
+                  ? 'build/header-glass-review'
+                  : 'build/approved-palette-review')
                 ..createSync(recursive: true);
               File('${directory.path}/${entry.key}-${width.toInt()}-${brightness.name}.png')
                   .writeAsBytesSync(bytes!.buffer.asUint8List());

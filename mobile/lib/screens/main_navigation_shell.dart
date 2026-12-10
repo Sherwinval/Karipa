@@ -42,6 +42,7 @@ class _MainNavigationShellState extends State<MainNavigationShell> {
           if (!didPop && _index != 0) _select(0);
         },
         child: Scaffold(
+          extendBody: true,
           body: IndexedStack(
             index: _index,
             children: [

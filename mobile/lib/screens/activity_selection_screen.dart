@@ -61,10 +61,7 @@ class _ActivitySelectionScreenState extends State<ActivitySelectionScreen> {
     final margin = AppSpacing.pageMargin(MediaQuery.sizeOf(context).width);
     final scheme = theme.colorScheme;
     final shortScreen = MediaQuery.sizeOf(context).height < 500;
-    final canvas = theme.brightness == Brightness.light
-        ? Color.alphaBlend(
-            scheme.surfaceContainer.withValues(alpha: 0.24), scheme.surface)
-        : scheme.surface;
+    final canvas = scheme.surface;
     return Scaffold(
       backgroundColor: canvas,
       appBar:
@@ -84,7 +81,7 @@ class _ActivitySelectionScreenState extends State<ActivitySelectionScreen> {
                     Container(
                         padding: const EdgeInsets.all(AppSpacing.lg),
                         decoration: BoxDecoration(
-                            color: KaripaPalette.navy,
+                            color: scheme.primaryContainer,
                             borderRadius:
                                 BorderRadius.circular(AppRadii.panel)),
                         child: Column(
@@ -95,11 +92,12 @@ class _ActivitySelectionScreenState extends State<ActivitySelectionScreen> {
                                   child: Text("What's your next move?",
                                       style: theme.textTheme.headlineSmall
                                           ?.copyWith(
-                                              color: KaripaPalette.white))),
+                                              color:
+                                                  scheme.onPrimaryContainer))),
                               const SizedBox(height: AppSpacing.sm),
                               Text('Choose an activity and recording mode.',
-                                  style: theme.textTheme.bodyMedium
-                                      ?.copyWith(color: KaripaPalette.ivory)),
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: scheme.onSecondaryContainer)),
                             ])),
                     const SizedBox(height: AppSpacing.lg),
                     LayoutBuilder(builder: (context, constraints) {
@@ -180,11 +178,6 @@ class _ActivitySelectionScreenState extends State<ActivitySelectionScreen> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: AppSpacing.lg,
                                 vertical: AppSpacing.md),
-                            foregroundColor: scheme.onSurface,
-                            selectedForegroundColor: scheme.onSurface,
-                            selectedBackgroundColor: Color.alphaBlend(
-                                scheme.primary.withValues(alpha: 0.08),
-                                scheme.surface),
                             animationDuration:
                                 MediaQuery.disableAnimationsOf(context)
                                     ? Duration.zero

@@ -142,6 +142,7 @@ void main() {
           guest: true, observer: observer, brightness: brightness);
       await tester.pumpAndSettle();
       final shortcut = find.widgetWithText(TextButton, 'Saved routes');
+      final theme = Theme.of(tester.element(shortcut));
       final panel = find
           .ancestor(
               of: find.text('Start activity'),
@@ -149,7 +150,9 @@ void main() {
                   widget is DecoratedBox &&
                   widget.decoration is BoxDecoration &&
                   (widget.decoration as BoxDecoration).color ==
-                      KaripaPalette.navy))
+                      (brightness == Brightness.light
+                          ? KaripaPalette.paleBlue
+                          : KaripaPalette.darkFeature)))
           .first;
       expect(find.descendant(of: panel, matching: shortcut), findsOneWidget);
       expect(find.byIcon(Icons.favorite_border), findsOneWidget);
@@ -161,12 +164,10 @@ void main() {
       expect(tester.getRect(find.text('Your progress')).top,
           lessThan(tester.getRect(find.text('Recent activities')).top));
       expect(
-          tester
-              .widget<TextButton>(shortcut)
-              .style
-              ?.foregroundColor
-              ?.resolve({}),
-          KaripaPalette.ivory);
+          theme.textButtonTheme.style?.foregroundColor?.resolve({}),
+          brightness == Brightness.light
+              ? KaripaPalette.veniceBlue
+              : KaripaPalette.rockBlue);
       await tester.tap(shortcut);
       await tester.pumpAndSettle();
       expect(observer.pushes.last.name, '/favorites');

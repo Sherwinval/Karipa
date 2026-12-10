@@ -27,7 +27,7 @@ extension _RoutePlanningDistance on _RoutePlanningScreenState {
                   style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
-                      color: colorScheme.onSurface),
+                      color: colorScheme.primary),
                 ),
               ),
             ],
@@ -53,8 +53,8 @@ extension _RoutePlanningDistance on _RoutePlanningScreenState {
                 style: Theme.of(context).textTheme.displaySmall?.copyWith(
                   fontFeatures: const [FontFeature.tabularFigures()],
                   color: hasInvalidCustomDistance
-                      ? colorScheme.onSurfaceVariant
-                      : colorScheme.onSurface,
+                      ? colorScheme.error
+                      : colorScheme.primary,
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -65,19 +65,15 @@ extension _RoutePlanningDistance on _RoutePlanningScreenState {
             for (final preset in _quickPresets)
               ChoiceChip(
                 label: Text(preset.label),
-                showCheckmark: false,
-                selectedColor: KaripaPalette.coral,
-                backgroundColor: colorScheme.brightness == Brightness.light
-                    ? const Color(0xFFF0EFEB)
-                    : colorScheme.surfaceContainerHighest,
-                side: BorderSide.none,
+                showCheckmark: true,
+                backgroundColor: colorScheme.surface,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12)),
                 labelStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: selectedDistanceKm == preset.km &&
-                            !hasInvalidCustomDistance
-                        ? KaripaPalette.midnight
-                        : colorScheme.onSurface),
+                    color: Theme.of(context).chipTheme.labelStyle?.color),
+                checkmarkColor: _isGenerating
+                    ? Theme.of(context).disabledColor
+                    : colorScheme.onTertiaryContainer,
                 selected: !hasInvalidCustomDistance &&
                     selectedDistanceKm == preset.km,
                 onSelected:
@@ -92,11 +88,7 @@ extension _RoutePlanningDistance on _RoutePlanningScreenState {
           TextButton.icon(
             style: TextButton.styleFrom(
                 alignment: AlignmentDirectional.centerStart,
-                padding: EdgeInsets.zero,
-                backgroundColor: Colors.transparent,
-                foregroundColor: colorScheme.brightness == Brightness.light
-                    ? const Color(0xFFAD340D)
-                    : colorScheme.primary),
+                padding: EdgeInsets.zero),
             onPressed: _isGenerating ? null : _toggleCustomDistance,
             icon: Icon(_showCustomDistance ? Icons.expand_less : Icons.add),
             label: Text(_showCustomDistance

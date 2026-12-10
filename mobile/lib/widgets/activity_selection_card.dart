@@ -20,7 +20,6 @@ class ActivitySelectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     return Semantics(
       button: true,
       selected: selected,
@@ -45,7 +44,6 @@ class ActivitySelectionCard extends StatelessWidget {
                 const SizedBox(height: AppSpacing.sm),
                 Text(label,
                     style: theme.textTheme.titleMedium?.copyWith(
-                        color: scheme.onSurface,
                         fontWeight:
                             selected ? FontWeight.w800 : FontWeight.w600)),
                 if (description != null) ...[
@@ -66,14 +64,16 @@ class _ActivityIcon extends StatelessWidget {
   final IconData icon;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
       width: 40,
       height: 40,
-      decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainer,
-          shape: BoxShape.circle),
-      child:
-          Icon(icon, size: 30, color: Theme.of(context).colorScheme.onSurface));
+      decoration:
+          BoxDecoration(color: scheme.secondary, shape: BoxShape.circle),
+      child: Icon(icon, size: 30, color: scheme.onSecondary),
+    );
+  }
 }
 
 /// Shared selected treatment for the activity and recording-mode controls.
@@ -89,27 +89,18 @@ class ActivitySelectionSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final surface = theme.brightness == Brightness.light
-        ? scheme.surface
-        : scheme.surfaceContainer;
+    final scheme = Theme.of(context).colorScheme;
     final radius = BorderRadius.circular(AppRadii.panel);
     return AnimatedContainer(
       duration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 180),
       decoration: BoxDecoration(
-          color: selected
-              ? Color.alphaBlend(
-                  scheme.primary.withValues(alpha: 0.08), surface)
-              : surface,
+          color: scheme.surfaceContainerLow,
           borderRadius: radius,
           border: Border.all(
               width: 1.5,
-              color: selected
-                  ? scheme.primary
-                  : scheme.onSurface.withValues(alpha: 0.16))),
+              color: selected ? scheme.primary : scheme.outlineVariant)),
       child: Material(
           type: MaterialType.transparency,
           borderRadius: radius,
@@ -132,12 +123,13 @@ class ActivitySelectionIndicator extends StatelessWidget {
             height: 22,
             decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: selected ? scheme.primary : null,
+                color: selected ? scheme.tertiaryContainer : null,
                 border: Border.all(
-                    color:
-                        selected ? scheme.onPrimary : scheme.onSurfaceVariant)),
+                    color: selected
+                        ? scheme.onTertiaryContainer
+                        : scheme.outline)),
             child: selected
-                ? Icon(Icons.check, size: 16, color: scheme.onPrimary)
+                ? Icon(Icons.check, size: 16, color: scheme.onTertiaryContainer)
                 : null));
   }
 }

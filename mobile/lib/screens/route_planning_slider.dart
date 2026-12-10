@@ -140,33 +140,18 @@ extension _RoutePlanningSlider on _RoutePlanningScreenState {
         final sliderTheme = SliderTheme.of(context).copyWith(
           padding: EdgeInsets.zero,
           trackHeight: _RoutePlanningScreenState._sliderTrackHeight,
-          trackShape: const _GlassSliderTrackShape(),
+          trackShape: const _DistanceSliderTrackShape(),
           thumbShape: const RoundSliderThumbShape(
             enabledThumbRadius: _RoutePlanningScreenState._sliderThumbRadius,
           ),
           overlayShape: const RoundSliderOverlayShape(
             overlayRadius: _RoutePlanningScreenState._sliderOverlayRadius,
           ),
-          activeTrackColor: KaripaPalette.coral,
-          inactiveTrackColor: colorScheme.brightness == Brightness.light
-              ? const Color(0xFFDDDAD2)
-              : colorScheme.outlineVariant,
-          thumbColor: KaripaPalette.coral,
-          overlayColor: KaripaPalette.coral.withValues(alpha: 0.16),
           tickMarkShape: const _DistancePresetTickMarkShape(
             minimum: _RoutePlanningScreenState._minimumTargetDistanceKm,
             maximum: _RoutePlanningScreenState._maximumTargetDistanceKm,
             step: _RoutePlanningScreenState._targetDistanceStepKm,
             presets: _RoutePlanningScreenState._distancePresetsKm,
-          ),
-          activeTickMarkColor: colorScheme.onPrimary,
-          inactiveTickMarkColor: colorScheme.brightness == Brightness.light
-              ? KaripaPalette.stone
-              : KaripaPalette.charcoal,
-          valueIndicatorColor: KaripaPalette.coral,
-          valueIndicatorTextStyle: const TextStyle(
-            color: KaripaPalette.midnight,
-            fontWeight: FontWeight.w600,
           ),
         );
 
@@ -234,8 +219,8 @@ extension _RoutePlanningSlider on _RoutePlanningScreenState {
   }
 }
 
-class _GlassSliderTrackShape extends RoundedRectSliderTrackShape {
-  const _GlassSliderTrackShape();
+class _DistanceSliderTrackShape extends RoundedRectSliderTrackShape {
+  const _DistanceSliderTrackShape();
 
   @override
   void paint(
@@ -261,19 +246,6 @@ class _GlassSliderTrackShape extends RoundedRectSliderTrackShape {
         isDiscrete: isDiscrete,
         isEnabled: isEnabled,
         additionalActiveTrackHeight: 0);
-    final rect = getPreferredRect(
-        parentBox: parentBox,
-        offset: offset,
-        sliderTheme: sliderTheme,
-        isEnabled: isEnabled,
-        isDiscrete: isDiscrete);
-    if (rect.width <= 8 || rect.height <= 0) return;
-    final highlight =
-        Rect.fromLTWH(rect.left + 4, rect.top + 2, rect.width - 8, 2);
-    context.canvas.drawRRect(
-        RRect.fromRectAndRadius(highlight, const Radius.circular(2)),
-        Paint()
-          ..color = Colors.white.withValues(alpha: isEnabled ? 0.32 : 0.12));
   }
 }
 

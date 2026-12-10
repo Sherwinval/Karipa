@@ -105,7 +105,7 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Divider(height: 1, color: _recordingBorder(scheme)),
+                      Divider(height: 1, color: scheme.outlineVariant),
                       if (showReminder) reminder,
                       Padding(
                         padding:
@@ -192,8 +192,8 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
 
   Widget _buildMetrics(BuildContext context, UnitPreferences units) {
     final type = Theme.of(context).textTheme;
-    final divider = Divider(
-        height: 1, color: _recordingBorder(Theme.of(context).colorScheme));
+    final divider =
+        Divider(height: 1, color: Theme.of(context).colorScheme.outlineVariant);
     final calorieResult = _calorieResult;
     final calories = calorieResult.estimate?.calories;
     final calorieDetail = _profileWeightLoadFailed
@@ -271,7 +271,7 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
             borderRadius: BorderRadius.circular(AppRadii.control)),
         side: BorderSide.none,
         backgroundColor: primary ? scheme.primary : scheme.surfaceContainer,
-        foregroundColor: primary ? scheme.onPrimary : scheme.onSurface,
+        foregroundColor: primary ? scheme.onPrimary : scheme.primary,
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,

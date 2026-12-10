@@ -1,72 +1,80 @@
-# Karipa Flutter design system
+# Karipa design system
 
-Approved identity implemented in Phase 1; updated 2026-10-11 (Asia/Manila). The project and mobile application share the Karipa identity. The previous green/lime Trail Spark direction and all Phase 0 candidate palettes are superseded.
+The approved frontend palette applies across the Flutter app. Karipa represents movement, effort, and progress across walking, jogging, running, and cycling. Use the existing Manrope and Inter type system, layout tokens, and official logo artwork.
 
-This is a shared presentation foundation, not a completed screen redesign. See [frontend instructions](../mobile/AGENTS.md) and the [Phase 1 report](frontend-phase1-report.md) for scope, file inventory, validation, and limitations.
+## Approved base palette
 
-## Identity and exact palette
-
-Karipa expresses movement, determination, and personal progress with an editorial type hierarchy, dark metric panels, warm neutral cards, and coral actions. Give walking, jogging, running, and cycling equal prominence. Use original composition and the existing text wordmark; no logo or new asset was created.
-
-`lib/theme/design_tokens.dart` is the single source of brand hex values:
-
-| Token | Exact value | Main use |
+| Token | Hex | Light-mode use |
 | --- | --- | --- |
-| `KaripaPalette.coral` | `#FF5A49` | Primary actions, selected fills, planned route highlights |
-| `KaripaPalette.midnight` | `#0C0B10` | Dark dashboard/panel base, text on coral, route casing |
-| `KaripaPalette.stone` | `#CFCDBE` | Light cards, neutral badges, dark-theme secondary content |
-| `KaripaPalette.ivory` | `#E3E0D3` | Light page, text on dark panels, recorded-track casing |
-| `KaripaPalette.charcoal` | `#2B2B2B` | Supporting dark text/borders, dark cards |
+| `merino` | `#F5EEDD` | Page and app bar backgrounds, light navigation tint, and primary action foreground. |
+| `warmIvory` | `#E7E5D7` | Standard cards, metric panels, forms, activity rows, sheets, and dialogs. |
+| `rockBlue` | `#84B3CE` | Icon and badge highlights, recorded GPS tracks, and dark-mode interaction emphasis. |
+| `veniceBlue` | `#16587B` | Primary actions, headings, key metrics, links, control outlines, and planned routes. |
+| `softOlive` | `#ADBA5E` | Reserved for small, nonessential supporting details. |
+| `sageGreen` | `#869A69` | Low-opacity undertone in decorative dividers. |
+| `paleBlue` | `#DCEAF1` | Home hero, occasional feature panels, and light-mode selected surfaces. |
+| `ink` | `#203238` | Body text, foregrounds on Rock Blue and Soft Olive, and contrast edges. Also the dark-mode card surface. |
 
-No mint, green, teal, extra semantic hue, or generated seed palette was added. Geographic tile imagery remains unchanged. Material's ordinary focus/pressed state layers and theme interpolation may composite these colors; they are interaction effects, not new identity tokens. Any additional semantic/accessibility color needs user approval.
+Define color values in [`design_tokens.dart`](../mobile/lib/theme/design_tokens.dart) and map them through [`AppTheme`](../mobile/lib/theme/app_theme.dart). Use Material component themes and semantic roles in screens and widgets. `KaripaColors` supplies feedback and disabled roles that complement `ColorScheme`. Keep most light-mode surfaces Merino or Warm Ivory. Use blue for primary actions and selection, with green reserved for supporting details. Use flat fills and subtle separators for ordinary content. The shared bottom navigation uses the bounded glass treatment below. The opaque colors baked into the supplied logo artwork are part of the asset. The pinned Home header fits both complete images inside one rounded dark backing. The web manifest uses Merino for the pre-Flutter background and browser theme metadata.
 
-## Material roles
+## Semantic roles and dark mode
 
-`AppTheme` explicitly constructs the complete modern ColorScheme rather than deriving tonal variations with `fromSeed`. `KaripaColors` remains the ThemeExtension name; its constructor, fields, copy/lerp behavior, and old `lime` identifier remain compatible. That legacy field now resolves to coral. New code should use semantic roles instead of the old color-named alias.
+| Role | Material mapping | Light | Dark |
+| --- | --- | --- | --- |
+| Background | `surface`, scaffold, app bar | Merino | `darkBackground` `#14242D` |
+| Card surface | `surfaceContainerLow` and other elevated levels | Warm Ivory | Ink |
+| Feature surface | `primaryContainer` and `secondaryContainer` | Pale Blue | `darkFeature` `#223743` |
+| Primary / on primary | `primary` / `onPrimary` | Venice Blue / Merino | Rock Blue / Ink |
+| Headings | Heading and title text styles | Venice Blue | Pale Blue |
+| Key metrics and links | `primary` | Venice Blue | Rock Blue |
+| Text primary / text secondary | `onSurface` / `onSurfaceVariant` | Ink / Ink | Pale Blue / `darkSecondaryText` `#BACED5` |
+| Contrast on feature surfaces | `onSecondaryContainer` | Ink | Pale Blue |
+| Secondary highlights | `secondary` / `onSecondary` | Rock Blue / Ink | Rock Blue / Ink |
+| Selected container / foreground | `tertiaryContainer` / `onTertiaryContainer` | Pale Blue / Venice Blue | Dark feature surface with 13% Rock Blue / Pale Blue |
+| Control outline | `outline` | `lightOutline` `#60777B` | `darkOutline` `#829BA5` |
+| Divider and decorative border | `outlineVariant` | `lightDivider` `#A2AFA8` with 18% Sage | `darkDivider` `#526B75` with 12% Sage |
+| Disabled surface / foreground | `KaripaColors.disabledSurface` / `onDisabledSurface` | `lightDisabled` `#D6DAD0` / Ink | `darkDisabled` `#344954` / `darkSecondaryText` |
+| Snackbars | `inverseSurface` / `onInverseSurface` | Ink / Merino | Merino / Ink |
 
-| Role | Light foundation | Dark foundation |
+The profile theme toggle uses the existing theme service. Standard secondary actions use a neutral surface with primary-colored text and outlines. Activity and recording-mode cards, segmented controls, chips, and enabled switches share the blue selected pair. Use checks, icon shapes, position, or selected semantics to reinforce the color.
+
+### Functional colors
+
+| State | Light | Dark | Treatment |
+| --- | --- | --- | --- |
+| Error and destructive actions | `#9A332A`, Merino foreground on filled actions | `#FFB4A9`, Ink foreground on filled actions | Explicit error message or destructive verb. |
+| Error container | `#F5DDD8` with light error text | `#492A2B` with dark error text | Error icon, label, and contrasting border. |
+| Success | `#426238` | `#BAD09A` | Check icon and a message grounded in existing state. |
+| Warning | `#755316` | `#EAC581` | Warning icon and an explicit message. |
+| Recording | Same foreground as error | Same foreground as error | Recording dot and label. Paused uses its own icon and text. |
+
+Use `KaripaStatusColors` through `ColorScheme` and `KaripaColors`. Preserve disabled semantics and loading labels, explicit state text, selection checks or icon shapes, and visible focus. Do not infer accuracy, safety, or persistence from a color.
+
+### Contrast
+
+Check at least **4.5:1** for ordinary text and **3:1** for large text and meaningful control graphics. Use the control outline for interactive boundaries and the quieter divider for decorative separation. [WCAG text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html) · [Flutter accessibility](https://docs.flutter.dev/ui/accessibility).
+
+| Pair | Ratio | Use |
 | --- | --- | --- |
-| `primary`, `primaryContainer` / foreground | Coral / midnight | Coral / midnight |
-| `secondary` / foreground | Charcoal / ivory | Stone / midnight |
-| Secondary/tertiary containers / foreground | Stone / midnight | Charcoal / ivory |
-| `tertiary` / foreground | Stone / midnight | Stone / midnight |
-| Page `surface` / `onSurface` | Ivory / midnight | Midnight / ivory |
-| Card/container surfaces / text | Stone / midnight | Charcoal / ivory |
-| `onSurfaceVariant`, `outline` | Charcoal | Stone |
-| Error / `onError` | Charcoal / ivory | Coral / midnight |
-| Error container / text | Stone / midnight | Charcoal / ivory |
-| Inverse surface / text | Midnight / ivory | Ivory / midnight |
-| Disabled primary/secondary button / text | Stone / charcoal | Charcoal / stone |
-| Selected navigation indicator / icon | Coral / midnight | Coral / midnight |
-| Metric panel / text (extension) | Midnight / ivory | Midnight / ivory |
-| Planned route / casing (extension) | Coral / midnight | Coral / midnight |
-| Recorded track / casing (extension) | Midnight / ivory | Midnight / ivory |
+| Merino / Venice Blue | 6.68:1 | Light primary buttons and planned route casing. |
+| Venice Blue / Warm Ivory | 6.11:1 | Card headings, metrics, and links. |
+| Venice Blue / Pale Blue | 6.29:1 | Light feature headings and links. |
+| Ink / Rock Blue | 5.92:1 | Small icon highlights, dark primary actions, and recorded-track casing. |
+| Pale Blue / dark selected surface | 7.93:1 | Dark selected labels and icons. |
+| Rock Blue / dark feature | 5.50:1 | Dark links and emphasized metrics. |
+| Pale Blue / Ink | 10.85:1 | Dark card text. |
+| Light outline / Warm Ivory | 3.75:1 | Light input and switch boundaries. |
+| Dark outline / dark feature | 4.24:1 | Dark control boundaries on feature panels. |
 
-Fixed roles also use the five approved colors, with dark text on coral/stone. Surface variants deliberately repeat neutrals instead of introducing additional tones. Borders, labels, and structure provide hierarchy.
+Rock Blue on the dark feature surface stays at 4.58:1 with the focused link state layer. Enabled switches use a blue outline around their selected fill. Check graphic contrast separately from text contrast.
 
-Error, success, warning, information, and empty feedback are distinguished by explicit messages and different Material icons. Do not imply success, accurate GPS, or saved data from a decorative color. No green-success/red-error palette is introduced. On a light surface, use dark error text with an error message and stronger border; coral text would not pass ordinary text contrast.
+## Bottom navigation glass
 
-Both theme foundations are implemented and component-tested. `main.dart` still forces light mode; neither app-wide dark-mode activation nor a Home redesign is part of Phase 1. A later dark dashboard should receive `AppTheme.darkTheme` through a local Theme so labels and controls inherit suitable foregrounds.
+Use the shared `MainNavigationBar` for Home, Leaderboard, History, and Profile. Keep all four labels visible, preserve the existing callbacks and selected semantics, and use the existing two-row layout when the labels need more room. Keep each destination at least 48 logical pixels wide and tall.
 
-## Contrast and accessibility
+The bar is one rounded surface inset 12 logical pixels horizontally and 8 above the bottom safe area. `KaripaNavigationMaterial` supplies a translucent Merino and Warm Ivory mix in light mode and a translucent blue and Ink mix in dark mode. One 14-sigma backdrop blur is clipped to the rounded bounds. The rim catches light along two fine strokes, and the surface carries a faint blue reflection, an offset shadow, and a translucent blue icon pill. High-contrast mode keeps the same geometry and foregrounds with an opaque fill. The treatment is static and respects reduced motion without requiring an animation.
 
-Computed from opaque sRGB colors using WCAG relative luminance. Ratios are symmetric and rounded to two decimals:
-
-| Pair | Ratio | Decision |
-| --- | --- | --- |
-| Midnight / coral | **6.36:1** | Primary-button labels and selected content |
-| Ivory / midnight | **14.82:1** | Large and small dashboard text |
-| Charcoal / ivory | **10.70:1** | Supporting text, controls, borders on light pages |
-| Charcoal / stone | **8.85:1** | Card text and disabled-label pairing |
-| Coral / charcoal | **4.59:1** | Passes normal text narrowly; prefer ivory for dense dark-card text |
-| Coral / ivory | **2.33:1** | Fails ordinary text and 3:1 control/graphic contrast |
-| Coral / stone | **1.93:1** | Fails ordinary text and 3:1 control/graphic contrast |
-| White / coral (rejected comparison, not a token) | **3.08:1** | Fails ordinary text; do not use for primary buttons |
-| Stone / ivory | **1.21:1** | Decorative surface separation only; not an essential control boundary |
-
-Coral-filled actions, selections, and navigation indicators have contrasting outlines when needed. Light-theme text buttons use dark text. Focus increases the action border to 3 pixels. Use text/icons/checkmarks alongside selection and status color. Standard guidance is at least 4.5:1 for ordinary text, 3:1 for meaningful non-text graphics, and at least 48 logical pixels for interactive targets. [WCAG text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html), [Flutter accessibility guidance](https://docs.flutter.dev/ui/accessibility).
-
-Tests check semantic color pairings and representative rendered button contrast. They do not certify sunlight readability or arbitrary tiles. Review glare, brightness, color vision, TalkBack/VoiceOver, physical touch reach, and actual fonts on supported devices before shipping.
+Use the scaffold's measured bottom padding as scroll clearance so content can pass behind the glass and the final item can scroll fully above it. Apply that height once. Keep fixed controls above the measured bar and let the scaffold handle keyboard resizing. The rounded surface consumes taps inside its bounds. Check normal text at 4.5:1 and icons at 3:1 against the composited tint, including very bright and dark content beneath it.
 
 ## Typography
 
@@ -80,7 +88,7 @@ Existing `google_fonts` supplies Manrope and Inter; no package or font asset was
 | `bodyLarge/Medium/Small` | Inter 400 | 18 / 16 / 14 | Main, supporting, and explanatory content |
 | `labelLarge/Medium/Small` | Inter 700 / 600 / 600 | 16 / 14 / 14 | Actions, navigation, badges, units |
 
-Manrope line height is 1.15 with restrained negative tracking; Inter line height is 1.4. Metric tiles use tabular figures where supported. `prominent: true` uses a 40-pixel value on midnight; ordinary tiles use 24-pixel values. Units are separate readable lines to avoid compressing large values into small half-width cards. Do not shrink user text or use ellipsis to hide workout values.
+Manrope line height is 1.15 with restrained negative tracking; Inter line height is 1.4. Metric tiles use tabular figures where supported. `prominent: true` uses a 40-pixel value; ordinary tiles use 24-pixel values. Both use a standard card surface and primary-colored value. Units are separate readable lines to avoid compressing large values into small half-width cards. Do not shrink user text or use ellipsis to hide workout values.
 
 The app retains its existing Google Fonts runtime loading behavior. Component tests call `AppTheme.buildTheme(useGoogleFonts: false)` to keep network access out of the harness; Flutter test fonts are not an actual Manrope/Inter visual proof. Font bundling/offline guarantees require separate asset approval and testing.
 
@@ -107,33 +115,19 @@ A reusable component cannot fix an unconstrained parent Row or fixed-height scre
 | Component | Contract / behavior |
 | --- | --- |
 | `KaripaButton` / `.secondary` | Label, optional icon, existing nullable callback; caller-owned `isLoading` disables interaction and adds an in-progress description. No async work or navigation inside. |
-| `MetricTile` | Existing label/value/unit/icon/color parameters preserved; optional `prominent` flag added. One combined semantics label, no live timer announcements. No metric calculations. |
-| `StatusBadge` | Existing text/color/icon parameters preserved; wraps text under finite constraints, uses an opaque approved pair. |
+| `MetricTile` | Label, value, optional unit and icon, and optional `prominent` sizing. One combined semantics label, no live timer announcements. No metric calculations. |
+| `StatusBadge` | Text and optional icon with an opaque feature surface. Wraps text under finite constraints. |
 | `ActivitySelectionCard` | Label, optional description, existing icon, selected state, nullable callback; renders a check and selected/button semantics. No mode changes inside. |
 | `RouteRecommendationCard` | Caller-formatted distance/duration/suitability/explanation, optional recommendation badge and map slot, nullable action; never computes scores or owns route navigation. |
 | `SectionHeading` | Title with heading semantics and optional subtitle. |
 | `KaripaFeedback` | Information/success/warning/error/empty kind selects an icon; title/message and optional labelled recovery callback supply real meaning. |
 | `KaripaProgress` | Supplied operation label and optional real 0–1 value. Null means indeterminate. Reduced motion replaces an indeterminate animation with a static hourglass, not a fabricated percentage. |
-| `RouteMapWidget` | Existing interface/controller/location updates/camera behavior retained. Only route/marker colors, casing, neutral recenter styling, spacing, and accessibility labels changed. |
-
-`MetricTile.color` and `StatusBadge.color` still compile at all existing call sites. Approved palette colors are accepted; previous decorative teal/blue/orange/etc. arguments are normalized to coral for metric accents and stone for badge fills. Foregrounds are chosen from the approved palette. Do not use color arguments to encode status meaning without text/icon equivalents.
+| `RouteMapWidget` | Caller supplies points, location, zoom, and interactivity. Uses shared presentation for lines, markers, and recenter control. |
 
 The theme also styles Filled/Elevated/Outlined/Text/Icon buttons, AppBar, Card, inputs, NavigationBar, BottomNavigationBar, chips, progress, FAB, checkbox, switch, divider, snackbar, and text selection. Native Material components provide keyboard/focus behavior; no duplicate navigation component or state framework was introduced. [Flutter ColorScheme roles](https://api.flutter.dev/flutter/material/ColorScheme-class.html).
 
-The new standalone components are ready for later screen adoption; they have not been wired into screen flows. Existing map/metric/badge callers and components that inherit the theme receive shared styling now. Per-screen hardcoded green/teal remains until the approved screen migration. Do not bulk-replace those colors or alter embedded business logic.
-
 ## Maps
 
-The planned route uses coral with a midnight casing; the recorded track uses midnight with ivory casing. Their core/casing contrast is 6.36:1 and 14.82:1 respectively. Play/flag symbols distinguish endpoints, and current position retains the existing concentric-dot geometry. No tile URL, coordinates, GPS subscription, camera-follow behavior, controller identity, or recenter callback was changed.
+`MapPolylineStyle` uses an opaque Venice Blue planned route with Merino casing and a Rock Blue recorded track with Ink casing in both themes. The start marker uses Rock Blue with an Ink ring and origin symbol. The finish marker uses Venice Blue with a Merino ring and flag. Current position uses Merino with a Venice Blue ring and location symbol. The recenter control and empty tile background inherit neutral theme surfaces. Preserve geographic tiles, attribution where provided, map geometry, camera and controller behavior, and GPS ownership.
 
-Check route overlap, parks, water, dense roads, and map labels in the later device review. Casing contrast is not a promise of visibility against every tile. Existing map attribution presentation also needs review before release; the existing widget has no explicit attribution overlay, and Phase 1 did not add one.
-
-## Future screen directions — not implemented
-
-- **Home:** locally apply the midnight theme, large Manrope headline, coral existing primary action, a small number of prominent metrics, and warm cards. Preserve existing data sources, guest conditions, routes, and bottom-navigation callbacks.
-- **Planning:** equal activity choices, generous target-distance controls, coral selection with checks/borders, and clear preference grouping. Preserve location and API handling.
-- **Recommendations:** consistent distance and estimated duration order, labelled suitability, route cards, and visually separated map previews. Do not claim safety from a recommendation score.
-- **Tracking:** distance and timer first, prominent units, large pause/finish controls, readable opaque overlays, and estimate wording. Preserve timer/GPS/calculation/save ownership.
-- **History:** readable dates, activity type, distance and time, consistent records, and truthful empty/error states from existing state.
-
-For Phase 2, start with Home only after approval: inspect its current states, draft the hierarchy using these tokens, apply existing callbacks, and review compact widths/enlarged text/guest and authenticated states before widening the rollout. No new service, router, package, or data model is required for that presentation work.
+Compare both tracks over roads, parks, water, tile labels, and overlap on a supported device. Contrast between a line and its casing can be measured independently of the varying tile background.

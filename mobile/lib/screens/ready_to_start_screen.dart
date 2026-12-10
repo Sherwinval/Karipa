@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../theme/design_tokens.dart';
 import 'package:geolocator/geolocator.dart';
 import '../models/route_model.dart';
 import '../services/unit_preferences.dart';
@@ -20,9 +19,9 @@ class ReadyToStartScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final units = context.watch<UnitPreferences>();
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor:
-          Theme.of(context).colorScheme.surface, // Premium dark layout
+      backgroundColor: scheme.surface,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -30,9 +29,7 @@ class ReadyToStartScreen extends StatelessWidget {
             IconThemeData(color: Theme.of(context).colorScheme.onSurface),
         title: Text(
           'Ready to Start',
-          style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurface,
-              fontWeight: FontWeight.bold),
+          style: TextStyle(color: scheme.primary, fontWeight: FontWeight.bold),
         ),
       ),
       body: SafeArea(
@@ -53,26 +50,15 @@ class ReadyToStartScreen extends StatelessWidget {
                         width: 110,
                         height: 110,
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [KaripaPalette.coral, KaripaPalette.coral],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
+                          color: scheme.primaryContainer,
                           shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: KaripaPalette.midnight.withOpacity(0.4),
-                              blurRadius: 30,
-                              offset: const Offset(0, 10),
-                            ),
-                          ],
                         ),
                         child: Icon(
                           activity.toLowerCase() == 'cycling'
                               ? Icons.directions_bike
                               : Icons.directions_run,
                           size: 54,
-                          color: KaripaPalette.midnight,
+                          color: scheme.onPrimaryContainer,
                         ),
                       ),
                     ),
@@ -84,7 +70,7 @@ class ReadyToStartScreen extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 28,
                           fontWeight: FontWeight.bold,
-                          color: Theme.of(context).colorScheme.onSurface,
+                          color: scheme.primary,
                           letterSpacing: 1.5,
                         ),
                       ),
@@ -135,9 +121,7 @@ class ReadyToStartScreen extends StatelessWidget {
                                   style: TextStyle(
                                       fontSize: 22,
                                       fontWeight: FontWeight.bold,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurface),
+                                      color: scheme.primary),
                                 ),
                               ],
                             ),
@@ -168,9 +152,7 @@ class ReadyToStartScreen extends StatelessWidget {
                                   style: TextStyle(
                                       fontSize: 22,
                                       fontWeight: FontWeight.bold,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurface),
+                                      color: scheme.primary),
                                 ),
                               ],
                             ),
@@ -197,14 +179,8 @@ class ReadyToStartScreen extends StatelessWidget {
                             width: 10,
                             height: 10,
                             decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.onSurface,
+                              color: scheme.primary,
                               shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                    color:
-                                        KaripaPalette.midnight.withOpacity(0.6),
-                                    blurRadius: 6),
-                              ],
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -213,8 +189,7 @@ class ReadyToStartScreen extends StatelessWidget {
                               'GPS Signal Acquired • High Accuracy Ready',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                  color:
-                                      Theme.of(context).colorScheme.onSurface,
+                                  color: scheme.primary,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600),
                             ),
@@ -239,13 +214,9 @@ class ReadyToStartScreen extends StatelessWidget {
                         );
                       },
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: KaripaPalette.coral,
-                        foregroundColor: KaripaPalette.midnight,
                         minimumSize: const Size.fromHeight(56),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16)),
-                        elevation: 4,
-                        shadowColor: KaripaPalette.midnight.withOpacity(0.4),
                       ),
                       child: const Row(
                         mainAxisAlignment: MainAxisAlignment.center,

@@ -38,12 +38,9 @@ class RouteBrowsingCard extends StatelessWidget {
         theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: theme.brightness == Brightness.light
-            ? colors.surface
-            : colors.surfaceContainer,
+        color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(AppRadii.panel),
-        border:
-            Border.all(color: colors.outlineVariant.withValues(alpha: 0.36)),
+        border: Border.all(color: colors.outlineVariant),
       ),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
@@ -81,7 +78,9 @@ class RouteBrowsingCard extends StatelessWidget {
               const SizedBox(height: AppSpacing.sm),
             ],
             const SizedBox(height: AppSpacing.xs),
-            Text(metrics, style: theme.textTheme.titleSmall),
+            Text(metrics,
+                style: theme.textTheme.titleSmall
+                    ?.copyWith(color: colors.primary)),
             ...details,
             const SizedBox(height: AppSpacing.md),
             Semantics(

@@ -72,11 +72,14 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final units = context.watch<UnitPreferences>();
+    final tabScope = MainTabScope.maybeOf(context);
+    final clearance =
+        tabScope == null ? 0.0 : MediaQuery.paddingOf(context).bottom;
     return MainSection(
       backgroundColor: Theme.of(context).colorScheme.surface,
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        leading: MainTabScope.maybeOf(context) != null
+        leading: tabScope != null
             ? null
             : IconButton(
                 icon: const Icon(Icons.arrow_back),
@@ -101,7 +104,8 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                     child: SingleChildScrollView(
                         physics: const AlwaysScrollableScrollPhysics(),
                         child: Padding(
-                          padding: const EdgeInsets.all(32),
+                          padding:
+                              EdgeInsets.fromLTRB(32, 32, 32, 32 + clearance),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
@@ -128,7 +132,8 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                         child: SingleChildScrollView(
                             physics: const AlwaysScrollableScrollPhysics(),
                             child: Padding(
-                              padding: const EdgeInsets.all(32.0),
+                              padding: EdgeInsets.fromLTRB(
+                                  32, 32, 32, 32 + clearance),
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
@@ -161,8 +166,6 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                                           context, '/activity_selection');
                                     },
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor: KaripaPalette.coral,
-                                      foregroundColor: KaripaPalette.midnight,
                                       shape: RoundedRectangleBorder(
                                           borderRadius:
                                               BorderRadius.circular(12)),
@@ -174,7 +177,8 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                             )),
                       )
                     : ListView.builder(
-                        padding: const EdgeInsets.all(16.0),
+                        padding:
+                            EdgeInsets.fromLTRB(16, 16, 16, 16 + clearance),
                         itemCount: _activities.length,
                         itemBuilder: (context, index) {
                           final item = _activities[index];
@@ -184,7 +188,6 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
 
                           return Card(
                             elevation: 0,
-                            color: Theme.of(context).colorScheme.surface,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(18),
                               side: BorderSide(
@@ -212,7 +215,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                                           decoration: BoxDecoration(
                                             color: Theme.of(context)
                                                 .colorScheme
-                                                .surfaceContainer,
+                                                .secondary,
                                             borderRadius:
                                                 BorderRadius.circular(12),
                                           ),
@@ -220,7 +223,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                                             _getActivityIcon(item.activityType),
                                             color: Theme.of(context)
                                                 .colorScheme
-                                                .onSurface,
+                                                .onSecondary,
                                             size: 22,
                                           ),
                                         ),
@@ -237,7 +240,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                                                   fontSize: 16,
                                                   color: Theme.of(context)
                                                       .colorScheme
-                                                      .onSurface,
+                                                      .primary,
                                                 ),
                                               ),
                                               const SizedBox(height: 2),
@@ -343,7 +346,7 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
           style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.bold,
-            color: Theme.of(context).colorScheme.onSurface,
+            color: Theme.of(context).colorScheme.primary,
           ),
         ),
       ],

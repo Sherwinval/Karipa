@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:karipa/theme/app_theme.dart';
 import 'package:karipa/theme/design_tokens.dart';
+import 'package:karipa/theme/map_polyline_style.dart';
 import 'package:karipa/widgets/activity_selection_card.dart';
 import 'package:karipa/widgets/karipa_button.dart';
 import 'package:karipa/widgets/karipa_feedback.dart';
@@ -65,6 +66,9 @@ void main() {
         (c.tertiaryContainer, c.onTertiaryContainer),
         (c.surface, c.onSurface),
         (c.surfaceContainerLow, c.onSurface),
+        (c.surfaceContainerLow, c.primary),
+        (c.surfaceContainerLow, c.onSurfaceVariant),
+        (c.surface, c.primary),
         (c.surface, c.onSurfaceVariant),
         (c.error, c.onError),
         (c.errorContainer, c.onErrorContainer),
@@ -77,7 +81,6 @@ void main() {
         (c.tertiaryFixedDim, c.onTertiaryFixedVariant),
       ];
       for (final (fill, ink) in pairs) {
-        expect(KaripaPalette.values, containsAll([fill, ink]));
         expect(contrast(fill, ink), greaterThanOrEqualTo(4.5));
       }
       for (final style in [
@@ -98,13 +101,76 @@ void main() {
               greaterThanOrEqualTo(3));
         }
       }
+      final link = theme.textButtonTheme.style!;
+      for (final state in [
+        WidgetState.hovered,
+        WidgetState.focused,
+        WidgetState.pressed
+      ]) {
+        final overlay = link.overlayColor!.resolve({state})!;
+        final background = Color.alphaBlend(overlay, c.primaryContainer);
+        expect(contrast(c.primary, background), greaterThanOrEqualTo(4.5));
+      }
       final tokens = theme.extension<KaripaColors>()!;
-      expect(contrast(tokens.routeHighlight, tokens.routeCasing),
+      expect(contrast(MapPolylineStyle.planned, MapPolylineStyle.plannedCasing),
           greaterThanOrEqualTo(3));
-      expect(contrast(tokens.recordedTrack, tokens.recordedTrackCasing),
+      expect(
+          contrast(MapPolylineStyle.recorded, MapPolylineStyle.recordedCasing),
           greaterThanOrEqualTo(3));
-      expect(contrast(tokens.metricPanel, tokens.onMetricPanel),
+      expect(
+          contrast(c.outline, c.surfaceContainerLow), greaterThanOrEqualTo(3));
+      expect(
+          contrast(c.error, c.surfaceContainerLow), greaterThanOrEqualTo(4.5));
+      expect(contrast(tokens.success, c.surfaceContainerLow),
           greaterThanOrEqualTo(4.5));
+      expect(contrast(tokens.warning, c.surfaceContainerLow),
+          greaterThanOrEqualTo(4.5));
+      final selected = {WidgetState.selected};
+      final switchTheme = theme.switchTheme;
+      final track = switchTheme.trackColor!.resolve(selected)!;
+      final thumb = switchTheme.thumbColor!.resolve(selected)!;
+      final edge = switchTheme.trackOutlineColor!.resolve(selected)!;
+      expect(track, c.tertiaryContainer);
+      expect(thumb, c.onTertiaryContainer);
+      expect(edge, c.primary);
+      expect(contrast(track, thumb), greaterThanOrEqualTo(3));
+      expect(contrast(edge, track), greaterThanOrEqualTo(3));
+      expect(
+        contrast(edge, c.surfaceContainerLow),
+        greaterThanOrEqualTo(3),
+      );
+
+      final segmented = theme.segmentedButtonTheme.style!;
+      expect(segmented.backgroundColor!.resolve(selected), track);
+      expect(segmented.foregroundColor!.resolve(selected), thumb);
+    });
+
+    test('${brightness.name}: glass foregrounds hold up over varied content',
+        () {
+      final c = testTheme(brightness).colorScheme;
+      final glass = KaripaNavigationMaterial.from(c);
+      for (final content in [
+        Colors.black,
+        Colors.white,
+        c.surface,
+        c.surfaceContainerLow,
+        c.primary,
+        c.error,
+      ]) {
+        final surface = Color.alphaBlend(glass.tint, content);
+        final selected = Color.alphaBlend(glass.selectionTint, surface);
+        final highlight = Color.alphaBlend(glass.highlight, surface);
+        final reflection = Color.alphaBlend(glass.reflection, surface);
+        final selectedHighlight = Color.alphaBlend(glass.highlight, selected);
+        for (final fill in [surface, highlight, reflection, glass.surface]) {
+          expect(contrast(c.onSurface, fill), greaterThanOrEqualTo(4.5));
+          expect(contrast(glass.icon, fill), greaterThanOrEqualTo(3));
+        }
+        for (final fill in [selected, selectedHighlight]) {
+          expect(
+              contrast(c.onTertiaryContainer, fill), greaterThanOrEqualTo(3));
+        }
+      }
     });
 
     for (final width in [320.0, 360.0, 412.0]) {

@@ -72,9 +72,13 @@ class ActivityReviewMetric {
   final String? unit;
 
   TextStyle? valueStyle(BuildContext context) {
-    final text = Theme.of(context).textTheme;
+    final theme = Theme.of(context);
+    final text = theme.textTheme;
     return (value == 'Unavailable' ? text.titleMedium : text.headlineSmall)
         ?.copyWith(
+      color: value == 'Unavailable'
+          ? theme.colorScheme.onSurfaceVariant
+          : theme.colorScheme.primary,
       fontWeight: FontWeight.w700,
       fontFeatures: const [FontFeature.tabularFigures()],
     );

@@ -11,10 +11,7 @@ extension _ProfileView on _ProfileScreenState {
       _syncControllersToDraft(units);
     }
 
-    final pageColor = theme.brightness == Brightness.light
-        ? Color.alphaBlend(colorScheme.surfaceContainer.withValues(alpha: 0.24),
-            colorScheme.surface)
-        : colorScheme.surface;
+    final pageColor = colorScheme.surface;
     final headerInset =
         AppSpacing.pageMargin(MediaQuery.sizeOf(context).width) - AppSpacing.sm;
 
@@ -28,9 +25,13 @@ extension _ProfileView on _ProfileScreenState {
         elevation: 0,
       ),
       body: SafeArea(
+        bottom: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm, vertical: AppSpacing.lg),
+          padding: EdgeInsets.fromLTRB(
+              AppSpacing.sm,
+              AppSpacing.lg,
+              AppSpacing.sm,
+              AppSpacing.lg + MediaQuery.paddingOf(context).bottom),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
@@ -199,9 +200,6 @@ extension _ProfileView on _ProfileScreenState {
                               onPressed: () => Navigator.pop(ctx, false),
                               child: const Text('Cancel')),
                           ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                                backgroundColor: KaripaPalette.coral,
-                                foregroundColor: KaripaPalette.midnight),
                             onPressed: () => Navigator.pop(ctx, true),
                             child: Text(authService.isGuest
                                 ? 'Exit Guest Mode'
@@ -220,9 +218,8 @@ extension _ProfileView on _ProfileScreenState {
                     }
                   },
                   style: OutlinedButton.styleFrom(
-                      foregroundColor: colorScheme.onSurface,
-                      minimumSize: const Size.fromHeight(AppSizes.buttonHeight),
-                      side: BorderSide(color: colorScheme.outlineVariant)),
+                      minimumSize:
+                          const Size.fromHeight(AppSizes.buttonHeight)),
                   icon: const Icon(Icons.logout, size: 20),
                   label: Text(
                     authService.isGuest ? 'Exit Guest Mode' : 'Sign Out',

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' as geo;
-import '../theme/app_theme.dart';
 import '../theme/design_tokens.dart';
 import '../theme/map_polyline_style.dart';
 
@@ -79,20 +78,11 @@ class _RouteMapWidgetState extends State<RouteMapWidget> {
         rotate: true,
         child: Semantics(
           label: 'Start',
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.green.shade600,
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 2),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.3),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: const Icon(Icons.trip_origin, color: Colors.white, size: 12),
+          child: _markerIcon(
+            Icons.trip_origin,
+            fill: MapPolylineStyle.recorded,
+            edge: MapPolylineStyle.recordedCasing,
+            iconSize: 12,
           ),
         ),
       ));
@@ -106,20 +96,11 @@ class _RouteMapWidgetState extends State<RouteMapWidget> {
         rotate: true,
         child: Semantics(
           label: 'Finish',
-          child: Container(
-            decoration: BoxDecoration(
-              color: Colors.red.shade600,
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 2),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.3),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: const Icon(Icons.flag, color: Colors.white, size: 12),
+          child: _markerIcon(
+            Icons.flag,
+            fill: MapPolylineStyle.planned,
+            edge: MapPolylineStyle.plannedCasing,
+            iconSize: 12,
           ),
         ),
       ));
@@ -129,43 +110,52 @@ class _RouteMapWidgetState extends State<RouteMapWidget> {
         point: widget.currentLocation!,
         width: 28,
         height: 28,
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.blue.shade600,
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.3),
-                blurRadius: 4,
-                offset: const Offset(0, 2),
-              ),
-            ],
+        child: Semantics(
+          label: 'Current location',
+          child: _markerIcon(
+            Icons.my_location,
+            fill: MapPolylineStyle.plannedCasing,
+            edge: MapPolylineStyle.planned,
+            iconSize: 14,
           ),
-          child: const Icon(Icons.my_location, color: Colors.white, size: 14),
         ),
       ));
     }
     return markers;
   }
 
+  Widget _markerIcon(
+    IconData icon, {
+    required Color fill,
+    required Color edge,
+    required double iconSize,
+  }) =>
+      Container(
+        decoration: BoxDecoration(
+          color: fill,
+          shape: BoxShape.circle,
+          border: Border.all(color: edge, width: 2),
+        ),
+        child: Icon(icon, color: edge, size: iconSize),
+      );
+
   @override
   Widget build(BuildContext context) {
-    final colors = KaripaColors.of(context);
+    final scheme = Theme.of(context).colorScheme;
 
     final polylines = <Polyline>[];
     if (widget.routePoints.length > 1) {
       polylines.add(MapPolylineStyle.line(
         points: widget.routePoints,
-        color: colors.routeHighlight.withValues(
-          alpha: MapPolylineStyle.routeOpacity,
-        ),
+        color: MapPolylineStyle.planned,
+        casing: MapPolylineStyle.plannedCasing,
       ));
     }
     if (widget.trackedPoints != null && widget.trackedPoints!.length > 1) {
       polylines.add(MapPolylineStyle.line(
         points: widget.trackedPoints!,
-        color: colors.recordedTrack,
+        color: MapPolylineStyle.recorded,
+        casing: MapPolylineStyle.recordedCasing,
       ));
     }
 
@@ -176,6 +166,7 @@ class _RouteMapWidgetState extends State<RouteMapWidget> {
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
+              backgroundColor: scheme.surfaceContainerLow,
               initialCenter: _initialCenter,
               initialZoom: widget.initialZoom,
               interactionOptions: InteractionOptions(
@@ -205,8 +196,8 @@ class _RouteMapWidgetState extends State<RouteMapWidget> {
               bottom: AppSpacing.md,
               child: FloatingActionButton.small(
                 heroTag: 'recenter_map',
-                backgroundColor: KaripaPalette.ivory,
-                foregroundColor: KaripaPalette.midnight,
+                backgroundColor: scheme.surface,
+                foregroundColor: scheme.primary,
                 tooltip: 'Recenter map',
                 onPressed: () => _mapController.move(
                   widget.currentLocation!,

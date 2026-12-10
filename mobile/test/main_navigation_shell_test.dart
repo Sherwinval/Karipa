@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +13,7 @@ import 'package:karipa/services/auth_service.dart';
 import 'package:karipa/services/theme_service.dart';
 import 'package:karipa/services/unit_preferences.dart';
 import 'package:karipa/theme/app_theme.dart';
+import 'package:karipa/widgets/karipa_logo.dart';
 import 'package:karipa/widgets/main_navigation_bar.dart';
 
 class _Routes extends NavigatorObserver {
@@ -129,7 +131,106 @@ Future<void> _tab(WidgetTester tester, int index) async {
       index);
 }
 
+Finder _glass() => find
+    .descendant(
+        of: find.byType(MainNavigationBar), matching: find.byType(ClipRRect))
+    .first;
+
 void main() {
+  testWidgets('Home keeps its complete lockup pinned while scrolling',
+      (tester) async {
+    await _mount(tester, _Fixture(), guest: true, height: 640, scale: 2,
+        run: () async {
+      final header = find.byType(AppBar);
+      final logo =
+          find.descendant(of: header, matching: find.byType(KaripaLogo));
+      final bounds = tester.getRect(logo);
+      final artwork = find.descendant(of: logo, matching: find.byType(Image));
+      expect(artwork, findsNWidgets(2));
+      for (var index = 0; index < 2; index++) {
+        final image = tester.getRect(artwork.at(index));
+        expect(image.top, greaterThanOrEqualTo(bounds.top));
+        expect(image.bottom, lessThanOrEqualTo(bounds.bottom));
+      }
+      final home = find.byKey(const ValueKey('home-scroll'));
+      await tester.drag(home, const Offset(0, -180));
+      await tester.pumpAndSettle();
+      final scroll =
+          find.descendant(of: home, matching: find.byType(Scrollable));
+      expect(tester.state<ScrollableState>(scroll).position.pixels,
+          greaterThan(0));
+      expect(tester.getRect(logo), bounds);
+      expect(find.byTooltip('Open profile').hitTestable(), findsOneWidget);
+    });
+  });
+
+  testWidgets('glass overlays History while the last card can clear it',
+      (tester) async {
+    final activities = List.generate(
+        12,
+        (index) => {
+              'id': 'record-$index',
+              'activityType': index == 11 ? 'cycling' : 'walking',
+              'distanceKm': 1.5,
+              'durationSeconds': 900,
+              'startedAt': DateTime.utc(2026, 11, 27 - index).toIso8601String(),
+            });
+    await _mount(tester, _Fixture(),
+        respond: (_) async => http.Response(
+            jsonEncode({'success': true, 'activities': activities}), 200),
+        run: () async {
+          await _tab(tester, 2);
+          final glass = _glass();
+          expect(
+              find.descendant(of: glass, matching: find.byType(BackdropFilter)),
+              findsOneWidget);
+          final scrollable = find.descendant(
+              of: find.byType(ListView), matching: find.byType(Scrollable));
+          expect(tester.getRect(scrollable).bottom,
+              greaterThan(tester.getRect(glass).top));
+          final last = find.text('CYCLING');
+          await tester.scrollUntilVisible(last, 340, scrollable: scrollable);
+          final position = tester.state<ScrollableState>(scrollable).position;
+          position.jumpTo(position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          final card =
+              find.ancestor(of: last, matching: find.byType(Card)).first;
+          expect(tester.getRect(card).bottom,
+              lessThanOrEqualTo(tester.getRect(glass).top));
+          expect(last.hitTestable(), findsOneWidget);
+        });
+  });
+
+  testWidgets('high-contrast glass keeps its targets and intercepts taps',
+      (tester) async {
+    var bodyTaps = 0;
+    int? selected;
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.buildTheme(useGoogleFonts: false),
+      builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(highContrast: true),
+          child: child!),
+      home: Scaffold(
+        extendBody: true,
+        body: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => bodyTaps++,
+            child: const SizedBox.expand()),
+        bottomNavigationBar: MainNavigationBar(
+            currentIndex: 0, onTap: (index) => selected = index),
+      ),
+    ));
+    expect(find.byType(BackdropFilter), findsNothing);
+    final glass = tester.getRect(_glass());
+    await tester.tapAt(Offset(glass.left + 2, glass.center.dy));
+    expect(bodyTaps, 0);
+    await tester.tap(find.text('History'));
+    expect(selected, 2);
+    expect(bodyTaps, 0);
+    await tester.tapAt(const Offset(100, 100));
+    expect(bodyTaps, 1);
+  });
+
   testWidgets('loading and failures keep the shared bar available',
       (tester) async {
     final fixture = _Fixture();
@@ -324,8 +425,15 @@ void main() {
           scale: scale, run: () async {
         for (final index in [1, 2, 3, 0]) {
           await _tab(tester, index);
-          expect(tester.getRect(find.byType(MainNavigationBar)).bottom,
-              lessThanOrEqualTo(height));
+          expect(
+              tester.getRect(_glass()).bottom, lessThanOrEqualTo(height - 24));
+          final targets =
+              find.descendant(of: _glass(), matching: find.byType(InkWell));
+          expect(targets, findsNWidgets(4));
+          for (var index = 0; index < 4; index++) {
+            expect(tester.getSize(targets.at(index)).shortestSide,
+                greaterThanOrEqualTo(48));
+          }
           expect(
               find
                   .descendant(

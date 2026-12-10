@@ -2,7 +2,13 @@
 
 Phase 0 baseline: 2026-10-10 (Asia/Manila). The project and its mobile application are both named Karipa.
 
-Read [mobile/AGENTS.md](../mobile/AGENTS.md) for scope and protected boundaries. The [approved design system](karipa-design-system.md) replaces the historical palette exploration. See the [Phase 1 report](frontend-phase1-report.md) for current checks, the [Phase 0 report](frontend-phase0-report.md) for the original baseline, and [Graphify evaluation](graphify-evaluation.md) for the tooling decision.
+Read [mobile/AGENTS.md](../mobile/AGENTS.md) for scope and protected boundaries. The [approved design system](karipa-design-system.md) governs frontend color. The [Phase 1 report](frontend-phase1-report.md) and [Phase 0 report](frontend-phase0-report.md) retain checks for those historical phases. The tooling decision is in the [Graphify evaluation](graphify-evaluation.md).
+
+## Color implementation
+
+Use Material 3 component themes, `ColorScheme`, and `KaripaColors` through the centralized values in `mobile/lib/theme/design_tokens.dart`. Use Merino for light-mode pages and navigation, Warm Ivory for standard cards and forms, Pale Blue for the Home hero, and Venice Blue for actions, headings, metrics, and links. Blue supplies interaction and selection. Olive and Sage are supporting accents, including a restrained Sage undertone in dividers. Dark mode keeps Ink-derived surfaces and neutral-light text, with Rock Blue for important metrics and actions. Use the [design system](karipa-design-system.md) for exact light and dark mappings, functional status exceptions, and checked contrast pairs.
+
+Check at least 4.5:1 for ordinary text and 3:1 for large text and meaningful control graphics in both modes. Retain state labels, icons, and semantics, including the shared tab selection and recording status. App-owned map lines and markers use the shared palette over geographic tiles.
 
 ## Environment verified locally
 
@@ -27,8 +33,8 @@ Doctor currently reports missing Android command-line tools and unknown Android 
 
 - `lib/main.dart`: Material app, authentication Provider, named navigation via `onGenerateRoute`.
 - `lib/screens/`: 17 screen files, 15 registered screens. `routes_screen.dart` is a placeholder and `activity_setup_screen.dart` is an unused simulated flow.
-- `lib/widgets/`: shared map, metric tile, status badge, and Phase 1 presentation components for actions, activity choice, route cards, headings, feedback, and progress. New components are not yet wired into screen redesigns.
-- `lib/theme/`: explicit five-color Material 3 schemes, Inter/Manrope, `KaripaColors`, and spacing/radius/size tokens. Many screens still override the theme. Light mode remains forced by the existing app; dark component styling is available for later screen work.
+- `lib/widgets/` contains the shared navigation, map, metric tile, status badge, and presentation components for actions, activity choice, route cards, headings, feedback, and progress.
+- `lib/theme/` defines both Material 3 schemes, Inter/Manrope, `KaripaColors`, and spacing, radius, and size tokens. The Profile toggle selects the global light or dark theme.
 - `lib/services/` and `lib/models/`: protected integrations/data. Authentication uses Provider/ChangeNotifier and SharedPreferences; other state resides in screens.
 - `test/widget_test.dart`: existing app-launch smoke test with a known pending-timer failure; `test/design_system_test.dart`: focused Phase 1 contrast, responsiveness, semantics, and callback tests.
 
