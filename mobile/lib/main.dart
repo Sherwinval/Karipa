@@ -22,6 +22,7 @@ import 'screens/activity_selection_screen.dart';
 import 'screens/route_planning_screen.dart';
 import 'screens/recommended_routes_screen.dart';
 import 'screens/route_details_screen.dart';
+import 'screens/route_presentation.dart';
 import 'screens/ready_to_start_screen.dart';
 import 'screens/active_tracking_screen.dart';
 import 'screens/activity_complete_screen.dart';
@@ -121,6 +122,8 @@ class KaripaApp extends StatelessWidget {
                 route: args?['route'] as PathRoute,
                 activity: args?['activity'] ?? 'running',
                 currentLocation: args?['currentLocation'] as Position?,
+                displayName: args?['displayName'] as String?,
+                presentation: args?['presentation'] as RoutePresentation?,
               ),
             );
 

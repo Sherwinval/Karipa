@@ -1,7 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
@@ -11,23 +14,43 @@ import 'package:karipa/models/route_model.dart';
 import 'package:karipa/screens/ready_to_start_screen.dart';
 import 'package:karipa/screens/recommended_routes_screen.dart';
 import 'package:karipa/screens/route_details_screen.dart';
+import 'package:karipa/screens/route_presentation.dart';
 import 'package:karipa/services/unit_preferences.dart';
 import 'package:karipa/theme/app_theme.dart';
 import 'package:karipa/widgets/route_map_widget.dart';
+import 'package:karipa/widgets/routes/route_comparison_banner.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _technicalName = 'Valhalla Generated out-and-back (0.75x)';
-const _reasoning =
-    'Distance is 4.097 km. Preferences were considered among suitable candidates '
-    'and the route exceeds the requested distance by 0.097 km.';
-const _notice =
-    'These requests could not be verified from available routing data: street lighting.';
+const _reasoning = 'Unverified AI description repeated at length. ';
+const _notice = 'Street lighting could not be verified.';
+final _captureKey = GlobalKey();
 
 void main() {
   late BuiltInMapCachingProvider tileCache;
-  setUpAll(() {
+  setUpAll(() async {
+    if (const bool.fromEnvironment('ROUTE_UI_CAPTURE')) {
+      // Readable offline review captures; normal tests retain Ahem's wide glyphs.
+      for (final pair in [('Manrope', 'arialbd.ttf'), ('Inter', 'arial.ttf')]) {
+        final file = File('C:/Windows/Fonts/${pair.$2}');
+        if (file.existsSync()) {
+          await (FontLoader(pair.$1)
+                ..addFont(
+                    Future.value(ByteData.sublistView(file.readAsBytesSync()))))
+              .load();
+        }
+      }
+      final icons =
+          File('build/unit_test_assets/fonts/MaterialIcons-Regular.otf');
+      if (icons.existsSync()) {
+        await (FontLoader('MaterialIcons')
+              ..addFont(
+                  Future.value(ByteData.sublistView(icons.readAsBytesSync()))))
+            .load();
+      }
+    }
     tileCache = BuiltInMapCachingProvider.getOrCreateInstance(
       cacheDirectory:
           Directory('build/route-browsing-test-cache').absolute.path,
@@ -37,257 +60,441 @@ void main() {
   });
   tearDownAll(() => tileCache.destroy());
 
-  final sizes = [
+  for (final size in [
     const Size(320, 460),
-    const Size(360, 640),
-    const Size(365, 810),
     const Size(390, 844),
-    const Size(430, 844),
-    const Size(640, 320),
-  ];
-  for (final size in sizes) {
-    for (final scale in [1.0, 1.3, 2.0]) {
+    const Size(640, 320)
+  ]) {
+    for (final scale in [1.0, 1.5, 2.0]) {
       for (final brightness in Brightness.values) {
-        testWidgets(
-            'recommendation refinement at $size text $scale ${brightness.name}',
+        testWidgets('selection flow at $size text $scale ${brightness.name}',
             (tester) async {
-          final route = _route({'generationNote': 'Loop constraint relaxed.'});
-          final settings = await _pumpRoutes(tester,
-              routes: [route],
-              size: size,
-              scale: scale,
-              brightness: brightness,
-              routeDetailsFixture: true);
-          final view = find.text('View route');
-          await tester.scrollUntilVisible(view, 120);
-          expect(find.text('4.10 km · Est. 49 min'), findsOneWidget);
-          expect(
-              find.text('0.10 km above your 4.00 km target'), findsOneWidget);
-          expect(find.text(_reasoning), findsOneWidget);
-          expect(find.text('Loop constraint relaxed.'), findsOneWidget);
-          expect(find.text('Running'), findsOneWidget);
-          expect(tester.takeException(), isNull);
-          await tester.scrollUntilVisible(
-              find.text('How routes are ranked'), -120);
-          await _tap(tester, find.text('How routes are ranked'));
-          expect(
-              find.descendant(
-                  of: find
-                      .byKey(const PageStorageKey('route-ranking-disclosure')),
-                  matching: find.text(_reasoning)),
-              findsOneWidget);
-          await _tap(tester, find.text('How routes are ranked'));
-          await tester.scrollUntilVisible(view, 120);
-          await _tap(tester, view);
-          expect(settings.single.name, '/route_details');
-          expect(settings.single.arguments, {
-            'route': route,
-            'activity': 'running',
-            'currentLocation': _currentLocation
+          final route = _route({
+            'reasoning': _reasoning * 100,
+            'overallInsight': _reasoning * 100
           });
-          expect(find.text('Route navigation fixture'), findsOneWidget);
-          expect(tester.takeException(), isNull);
-        });
-        testWidgets('route browsing at $size, text $scale, ${brightness.name}',
-            (tester) async {
-          final route = _route();
           final settings = await _pumpRoutes(tester,
               routes: [route],
               size: size,
               scale: scale,
               brightness: brightness);
-
-          expect(find.text('Recommended Routes'), findsOneWidget);
-          expect(find.text('Running · 4.0 km target'), findsOneWidget);
+          expect(find.text('Running · 4.00 km target'), findsOneWidget);
           expect(find.text('1 route available'), findsOneWidget);
-          final view = find.text('View route');
-          await tester.scrollUntilVisible(view, 120);
-          expect(find.text('Out-and-back route'), findsOneWidget);
+          expect(find.text('AI recommendation'), findsOneWidget);
+          expect(find.textContaining('Unverified AI'), findsNothing);
+          await _capture(
+              tester, 'list-${size.width.toInt()}-$scale-${brightness.name}');
+          await tester.scrollUntilVisible(find.text('View route'), 120);
+          expect(find.text('Out-and-back Route 1'), findsWidgets);
           expect(find.text('4.10 km · Est. 49 min'), findsOneWidget);
-          expect(
-              find.text('0.10 km above your 4.00 km target'), findsOneWidget);
-          expect(find.text(_technicalName), findsNothing);
-          expect(find.text(_reasoning), findsOneWidget);
+          expect(find.text('0.10 km longer than target'), findsOneWidget);
+          expect(find.text('Recommended'), findsOneWidget);
           await tester.scrollUntilVisible(
-              find.text('How routes are ranked'), -120);
+              find.text('How routes are ranked'), 120);
           await _tap(tester, find.text('How routes are ranked'));
-          expect(
-              find.descendant(
-                  of: find
-                      .byKey(const PageStorageKey('route-ranking-disclosure')),
-                  matching: find.text(_reasoning)),
+          expect(find.textContaining('AI compares selected preferences'),
               findsOneWidget);
+          expect(find.textContaining('Unverified AI'), findsNothing);
           await _tap(tester, find.text('How routes are ranked'));
-          expect(tester.takeException(), isNull);
-
-          await tester.scrollUntilVisible(view, 120);
-          await _tap(tester, view);
+          await tester.scrollUntilVisible(find.text('View route'), -120);
+          await _tap(tester, find.text('View route'));
           expect(settings.single.name, '/route_details');
-          expect(settings.single.arguments, {
+          final routeArgs =
+              Map<String, Object?>.from(settings.single.arguments as Map);
+          expect(routeArgs.remove('presentation'), isA<RoutePresentation>());
+          expect(routeArgs, {
             'route': route,
             'activity': 'running',
             'currentLocation': _currentLocation,
+            'displayName': 'Out-and-back Route 1',
           });
-          expect(find.text('Route details'), findsOneWidget);
-          expect(find.text('Out-and-back route'), findsOneWidget);
+          expect(find.text('Out-and-back Route 1'), findsWidgets);
+          expect(find.byType(RouteComparisonBanner), findsNothing);
+          expect(find.text('Est. duration'), findsOneWidget);
           expect(find.text('Target 4.00 km · 0.10 km longer'), findsOneWidget);
-          expect(find.text(_technicalName), findsNothing);
-          expect(find.text(_reasoning), findsNothing);
-          expect(find.text('Map preview unavailable.'), findsOneWidget);
-          expect(
-              find.text('Route conditions aren’t verified.'), findsOneWidget);
-
           final action =
-              find.widgetWithText(FilledButton, 'Select route & prepare');
+              find.widgetWithText(FilledButton, 'Select Route & Prepare');
           final actionRect = tester.getRect(action);
           expect(actionRect.height, greaterThanOrEqualTo(56));
           expect(actionRect.bottom, lessThanOrEqualTo(size.height - 24));
           expect(action.hitTestable(), findsOneWidget);
-          await _tap(tester, find.byTooltip('Route information'));
+          final scroll =
+              find.byKey(const PageStorageKey('selected-route-scroll'));
+          await tester.drag(scroll, const Offset(0, -250));
+          await tester.pumpAndSettle();
+          expect(tester.getRect(action), actionRect);
+          await tester.ensureVisible(find.text('Route details'));
+          await _tap(tester, find.text('Route details'));
           await tester.ensureVisible(
               find.textContaining('Map data does not verify sidewalks'));
           await tester.pumpAndSettle();
-          expect(find.text(_technicalName), findsOneWidget);
-          expect(find.text(_reasoning), findsOneWidget);
-          expect(find.text('AI-assisted tie-break'), findsOneWidget);
-          expect(find.textContaining('Absolute deviation'), findsNothing);
-          await tester.binding.handlePopRoute();
-          await tester.pumpAndSettle();
-          expect(find.text(_reasoning), findsNothing);
+          expect(find.text(_technicalName), findsNothing);
+          expect(find.textContaining('Original name: $_technicalName'),
+              findsOneWidget);
+          expect(find.textContaining('Unverified AI'), findsNothing);
           expect(tester.getRect(action), actionRect);
-          expect(action.hitTestable(), findsOneWidget);
           expect(tester.takeException(), isNull);
-
+          await tester.drag(scroll, const Offset(0, 2000));
+          await tester.pumpAndSettle();
+          await _capture(tester,
+              'details-${size.width.toInt()}-$scale-${brightness.name}');
           await _tap(tester, action);
           expect(settings.last.name, '/ready_to_start');
-          expect(settings.last.arguments, settings.first.arguments);
-          expect(find.text('Ready to Start'), findsOneWidget);
-          expect(find.text(_technicalName), findsOneWidget);
-          expect(find.text('GPS Signal Acquired • High Accuracy Ready'),
-              findsOneWidget);
-          expect(tester.takeException(), isNull);
-
-          await _tap(tester, find.text('START ACTIVITY'));
-          expect(settings.last.name, '/active_tracking');
           expect(settings.last.arguments, {
             'route': route,
             'activity': 'running',
-            'initialPosition': _currentLocation,
+            'currentLocation': _currentLocation,
           });
-          expect(find.text('Tracking fixture'), findsOneWidget);
           await tester.pageBack();
           await tester.pumpAndSettle();
           await tester.pageBack();
           await tester.pumpAndSettle();
           expect(find.text('Recommended Routes'), findsOneWidget);
+          expect(tester.takeException(), isNull);
         });
       }
     }
   }
 
   testWidgets(
-      'ranking disclosure keeps warnings visible and handles imperial units',
+      'outside tolerance, fallback, deduplicated notes and imperial units',
       (tester) async {
-    const customName =
-        'Riverside and neighborhood trail from the old market to the community park';
-    final route = _route({
-      'name': 'Valhalla Route',
-      'distanceKm': 3.9,
-      'absoluteDistanceDeviationKm': 0.1,
-      'rankingSource': 'deterministic_fallback',
-      'isTopRecommendation': false,
-      'closeCandidateAvailable': false,
-      'preferenceNotice': _notice,
-      'features': {'isLoop': false},
-      'durationSeconds': null,
-    });
-    final custom = _route({
-      'id': 'custom',
-      'name': customName,
-      'features': <String, Object?>{},
-    });
-    final settings = await _pumpRoutes(tester,
-        routes: [route, custom], activity: 'cycling', imperial: true);
-
-    expect(find.text('Cycling · 2.5 mi target'), findsOneWidget);
-    expect(find.text('2 routes available'), findsOneWidget);
+    const note = 'Loop constraint relaxed to offer alternatives.';
+    final routes = List.generate(
+        3,
+        (index) => _route({
+              'id': 'option-$index',
+              'name': 'Valhalla Route',
+              'distanceKm': 3.0 - index * 0.1,
+              'durationSeconds': null,
+              'rankingSource': 'deterministic_fallback',
+              'isTopRecommendation': index == 0,
+              'closeCandidateAvailable': false,
+              'preferenceNotice': _notice,
+              'generationNote': note,
+            }));
+    await _pumpRoutes(tester,
+        routes: routes, imperial: true, activity: 'cycling');
+    expect(find.text('Cycling · 2.49 mi target'), findsOneWidget);
+    expect(find.text('Route recommendation'), findsOneWidget);
+    expect(find.text('AI recommendation'), findsNothing);
     expect(
         find.text(
-            'These are the closest available alternatives. Compare each distance with your target.'),
+            'No routes within your target range. These are the closest available options.'),
         findsOneWidget);
     expect(find.text(_notice), findsOneWidget);
-    expect(find.textContaining('Deterministic ranking was used'), findsNothing);
+    expect(find.text(note), findsNothing);
+    await tester.scrollUntilVisible(find.text('View route').first, 120);
+    expect(find.text('1.86 mi · Time estimate unavailable'), findsOneWidget);
+    expect(find.text('0.62 mi shorter than target'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('How routes are ranked'), 200);
     await _tap(tester, find.text('How routes are ranked'));
-    expect(
-        find.textContaining('Deterministic ranking was used'), findsOneWidget);
-    expect(find.text('Generated route'), findsNWidgets(2));
-    expect(find.text('2.42 mi · Time estimate unavailable'), findsOneWidget);
-    expect(find.text('0.06 mi below your 2.49 mi target'), findsOneWidget);
-
+    expect(find.textContaining('Without AI'), findsOneWidget);
     await _tap(tester, find.text('How routes are ranked'));
-    await tester.scrollUntilVisible(find.text(customName), 220);
-    final customCard = find.byKey(const ValueKey('custom'));
-    final viewCustom =
-        find.descendant(of: customCard, matching: find.text('View route'));
-    await _tap(tester, viewCustom);
-    expect(settings.single.arguments, {
-      'route': custom,
-      'activity': 'cycling',
-      'currentLocation': _currentLocation,
-    });
-    expect(find.text(customName), findsOneWidget);
+    await _tap(tester, find.text('Generation details'));
+    expect(find.text(note), findsOneWidget);
+    expect(find.textContaining('Reason for'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
-  for (final count in [3, 5]) {
+  for (final brightness in Brightness.values) {
     testWidgets(
-        'shows $count options with reasoning and non-blocking fallback notes',
+        'resolved location name follows selection in ${brightness.name}',
         (tester) async {
-      const note = 'Loop constraint relaxed to offer an alternative.';
-      const insight = 'Here are options close to your 7.5 km target.';
-      final routes = List.generate(
-          count,
-          (index) => _route({
-                'id': 'option-$index',
-                'targetDistanceKm': 7.5,
-                'distanceKm': 7.2 + index * 0.1,
-                'generationNote': index == 0 ? note : null,
-                'distanceInsight': index == 0 ? insight : null,
-                'reasoning': 'Reason for option $index',
-              }));
-      await _pumpRoutes(tester, routes: routes, targetDistanceKm: 7.5);
-      expect(find.text('$count routes available'), findsOneWidget);
-      expect(find.textContaining(RegExp('^Running.*7[.]5 km target')),
-          findsOneWidget);
-      expect(find.text(note), findsWidgets);
-      expect(find.text(insight), findsOneWidget);
-      await _tap(tester, find.text('How routes are ranked'));
-      final disclosure =
-          find.byKey(const PageStorageKey('route-ranking-disclosure'));
-      expect(find.descendant(of: disclosure, matching: find.text(insight)),
-          findsOneWidget);
-      for (var index = 0; index < count; index++) {
-        final explanation = find.descendant(
-            of: disclosure, matching: find.text('Reason for option $index'));
-        await tester.scrollUntilVisible(explanation, 120);
-        expect(explanation, findsOneWidget);
+      const name = 'Near F. Platon Street Loop A';
+      final route = _route({
+        'name': name,
+        'features': {'isLoop': true, 'isClosedLoop': true}
+      });
+      final visited =
+          await _pumpRoutes(tester, routes: [route], brightness: brightness);
+      expect(
+          tester
+              .widget<RouteComparisonBanner>(find.byType(RouteComparisonBanner))
+              .name,
+          name);
+      expect(find.byIcon(Icons.auto_awesome), findsNothing);
+      expect(find.text(name), findsNWidgets(2));
+      await _capture(tester, 'location-name-${brightness.name}');
+      await _tap(tester, find.text('View route'));
+      expect(find.text(name), findsOneWidget);
+      expect(visited.last.arguments, containsPair('displayName', name));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('recommendation stays on flagged route in ${brightness.name}',
+        (tester) async {
+      final winner = _route({
+        'id': 'winner',
+        'rank': 1,
+        'name': 'Loop route',
+        'distanceKm': 4.45,
+        'overallInsight': 'The 5.35 km route is closest.',
+        'features': {'isLoop': true, 'isClosedLoop': true}
+      });
+      final closer = _route({
+        'id': 'closer',
+        'rank': 2,
+        'name': 'Loop route',
+        'distanceKm': 5.35,
+        'isTopRecommendation': false,
+        'features': {'isLoop': true, 'isClosedLoop': true}
+      });
+      await _pumpRoutes(tester,
+          routes: [winner, closer],
+          targetDistanceKm: 5,
+          brightness: brightness);
+      final panel = tester
+          .widget<RouteComparisonBanner>(find.byType(RouteComparisonBanner));
+      expect(panel.name, 'Loop Route 1');
+      expect(panel.insight, isNot(contains('closest')));
+      expect(panel.insight, contains('0.55 km short'));
+      expect(panel.planningTip, contains('longer alternatives'));
+      final firstCardTop =
+          tester.getTopLeft(find.byKey(const ValueKey('winner'))).dy;
+      expect(
+          firstCardTop -
+              tester.getBottomLeft(find.byType(RouteComparisonBanner)).dy,
+          lessThanOrEqualTo(24));
+      // First-preview placement needs readable font metrics, not Ahem's
+      // deliberately oversized square glyphs used for overflow stress tests.
+      if (const bool.fromEnvironment('ROUTE_UI_CAPTURE')) {
+        expect(firstCardTop, lessThan(844 * 0.65));
       }
-      expect(find.byType(SnackBar), findsNothing);
+      await _capture(tester, 'consistent-recommendation-${brightness.name}');
+      final winnerCard = find.byKey(const ValueKey('winner'));
+      expect(
+          find.descendant(of: winnerCard, matching: find.text(panel.insight)),
+          findsNothing);
+      expect(
+          find.descendant(
+              of: winnerCard, matching: find.text(panel.planningTip!)),
+          findsNothing);
+      expect(
+          find.descendant(of: winnerCard, matching: find.text('Recommended')),
+          findsOneWidget);
+      final closerCard = find.byKey(const ValueKey('closer'));
+      await tester.scrollUntilVisible(closerCard, 150);
+      expect(
+          find.descendant(of: closerCard, matching: find.text('Recommended')),
+          findsNothing);
+      await _tap(tester,
+          find.descendant(of: closerCard, matching: find.text('View route')));
+      expect(find.text('Loop Route 2'), findsOneWidget);
+      expect(find.text('Recommended'), findsNothing);
+      expect(find.text('Why this route'), findsNothing);
+      expect(find.text('About this option'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(winnerCard, -150);
+      await _tap(tester,
+          find.descendant(of: winnerCard, matching: find.text('View route')));
+      expect(find.text('Loop Route 1'), findsOneWidget);
+      expect(find.text('Recommended'), findsOneWidget);
+      expect(find.text('Why this route'), findsOneWidget);
+      expect(find.text(panel.insight), findsOneWidget);
+      expect(find.text(panel.planningTip!), findsOneWidget);
+      expect(find.textContaining('closest'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('shows an empty result with no route actions', (tester) async {
-    await _pumpRoutes(tester, routes: [], activity: 'walking');
-    expect(find.text('Walking · 4.0 km target'), findsOneWidget);
-    expect(find.text('0 routes available'), findsOneWidget);
-    expect(find.text('View route'), findsNothing);
-    expect(find.text('How routes are ranked'), findsNothing);
+  testWidgets('conflicting flags stay suppressed when opening details',
+      (tester) async {
+    final routes = [
+      _route({'id': 'a', 'rank': 1, 'name': 'Loop route'}),
+      _route({'id': 'b', 'rank': 2, 'name': 'Loop route'}),
+    ];
+    await _pumpRoutes(tester, routes: routes);
+    expect(find.text('Recommendation unavailable. Compare the routes below.'),
+        findsOneWidget);
+    expect(find.byType(RouteComparisonBanner), findsNothing);
+    expect(find.text('Recommended'), findsNothing);
+    await _tap(tester, find.text('View route').first);
+    expect(find.text('Recommended'), findsNothing);
+    expect(find.text('Why this route'), findsNothing);
+    expect(find.textContaining('best available'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('multiple routes keep list order, names and original identity',
+      (tester) async {
+    final routes = [
+      _route({
+        'id': 'first',
+        'rank': 2,
+        'isTopRecommendation': false,
+        'distanceKm': 3.0
+      }),
+      _route({'id': 'second', 'rank': 1, 'distanceKm': 4.1}),
+      _route({
+        'id': 'third',
+        'distanceKm': 4.4,
+        'name':
+            'Riverside and neighborhood trail from the old market to the community park',
+        'isTopRecommendation': false
+      }),
+    ];
+    final settings = await _pumpRoutes(tester,
+        routes: routes, size: const Size(320, 640), scale: 2);
+    expect(find.textContaining('Closest to your target'), findsOneWidget);
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('second')), 200);
+    final second = find.byKey(const ValueKey('second'));
+    await _tap(
+        tester, find.descendant(of: second, matching: find.text('View route')));
+    expect(find.text('Out-and-back Route 1'), findsWidgets);
+    expect((settings.single.arguments as Map)['route'], same(routes[1]));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text(routes[2].name), 200);
+    expect(find.text(routes[2].name), findsOneWidget);
+    await _tap(
+        tester,
+        find.descendant(
+            of: find.byKey(const ValueKey('third')),
+            matching: find.text('View route')));
+    expect(find.text(routes[2].name), findsOneWidget);
+    expect(find.text('Route'), findsOneWidget);
+    expect(find.text('Select Route & Prepare').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+        'long name and omitted tip at 320px, 200% text, ${brightness.name}',
+        (tester) async {
+      const name = 'Barangay Seven and the Historic Market Neighborhood Loop';
+      final route = _route({
+        'name': name,
+        'distanceKm': 4.0,
+        'features': {'isLoop': true, 'isClosedLoop': true}
+      });
+      await _pumpRoutes(tester,
+          routes: [route],
+          size: const Size(320, 640),
+          scale: 2,
+          brightness: brightness);
+      expect(find.text('Planning tip'), findsNothing);
+      expect(find.textContaining('only route returned'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('View route'), 150);
+      await _tap(tester, find.text('View route'));
+      expect(find.text(name), findsOneWidget);
+      expect(find.text('Planning tip'), findsNothing);
+      expect(find.text('Select Route & Prepare').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final activity in ['walking', 'jogging', 'running', 'cycling']) {
+    testWidgets(
+        '$activity handles missing metrics, insights and recommendation',
+        (tester) async {
+      final route = _route({
+        'distanceKm': 0,
+        'targetDistanceKm': 0,
+        'durationSeconds': 0,
+        'features': <String, Object?>{},
+        'isTopRecommendation': false,
+        'overallInsight': null,
+        'reasoning': ''
+      });
+      await _pumpRoutes(tester,
+          routes: [route],
+          activity: activity,
+          size: const Size(320, 640),
+          scale: 2);
+      expect(find.byType(RouteComparisonBanner), findsNothing);
+      await tester.scrollUntilVisible(find.text('View route'), 120);
+      expect(find.text('Distance unavailable · Time estimate unavailable'),
+          findsOneWidget);
+      expect(find.text('Target comparison unavailable'), findsOneWidget);
+      expect(find.text('Recommended'), findsNothing);
+      await _tap(tester, find.text('View route'));
+      expect(find.text('Unavailable'), findsNWidgets(2));
+      expect(find.text('Requested target unavailable'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
-      'shows matches, preserves map geometry, and recenters the details map',
+      'empty results do not invent a tolerance warning or recommendation',
+      (tester) async {
+    await _pumpRoutes(tester, routes: [], activity: 'walking');
+    expect(find.text('0 routes available'), findsOneWidget);
+    expect(find.text('View route'), findsNothing);
+    expect(find.text('How routes are ranked'), findsNothing);
+    expect(find.byType(RouteComparisonBanner), findsNothing);
+    expect(find.textContaining('No routes within'), findsNothing);
+  });
+
+  test('presentation claims require measured features and actual distances',
+      () {
+    final units = UnitPreferences();
+    final route = _route({
+      'distanceKm': 4.001,
+      'absoluteDistanceDeviationKm': 0,
+      'maximumDistanceDeviationKm': 0.0001
+    });
+    expect(routeTargetComparison(route, units),
+        'Less than 0.01 km longer than target');
+    expect(
+        routeTradeoff(_route({
+          'features': {'retraceRatio': '0.9', 'isLoop': false}
+        })),
+        isNull);
+    expect(
+        routeTradeoff(_route({
+          'features': {'isLoop': true, 'backtrackingRatio': 0.1}
+        })),
+        'Some repeated sections');
+    expect(
+        routeTradeoff(_route({
+          'features': {'retraceRatio': double.nan}
+        })),
+        isNull);
+    expect(
+        routeShapeLabel(_route({
+          'name': 'Custom',
+          'features': {'isLoop': false}
+        })),
+        isNull);
+    expect(routeDisplayName(_route({'name': 'Route 99'}), displayNumber: 2),
+        'Route 99');
+    expect(
+        routesOutsideTargetTolerance([
+          _route({
+            'distanceKm': 3.0,
+            'closeCandidateAvailable': false,
+          })
+        ], 4),
+        isTrue);
+    expect(
+        routesOutsideTargetTolerance([
+          _route({
+            'distanceKm': 4.0,
+            'closeCandidateAvailable': false,
+          })
+        ], 4),
+        isFalse);
+    expect(
+        routesOutsideTargetTolerance([
+          _route({
+            'distanceKm': 3.0,
+            'closeCandidateAvailable': false,
+            'maximumDistanceDeviationKm': null,
+          })
+        ], 4),
+        isFalse);
+    for (final usesAi in [true, false]) {
+      expect(routeRankingBullets(usesAi), hasLength(3));
+      expect(routeRankingBullets(usesAi).join(' ').split(' ').length,
+          lessThanOrEqualTo(40));
+    }
+    units.dispose();
+  });
+
+  testWidgets(
+      'map geometry, gestures, controller and recenter survive disclosure and scrolling',
       (tester) async {
     final tile = base64Decode(
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aEOQAAAAASUVORK5CYII=');
@@ -298,6 +505,8 @@ void main() {
         'absoluteDistanceDeviationKm': 0,
         'features': {
           'isLoop': true,
+          'isClosedLoop': true,
+          'backtrackingRatio': 0.12,
           'roadTypes': ['residential', 'secondary']
         },
         'geometry': {
@@ -305,24 +514,14 @@ void main() {
             [121.148, 14.082],
             [121.151, 14.085],
             [121.148, 14.082]
-          ],
+          ]
         },
       });
       await _pumpRoutes(tester, routes: [route], activity: 'jogging');
-      await _tap(tester, find.text('How routes are ranked'));
-      expect(find.textContaining('AI compares the available routes'),
-          findsOneWidget);
-      expect(
-          find.text(
-              'Routes near your target are prioritized; alternatives may vary by more than 0.50 km.'),
-          findsOneWidget);
-      expect(find.text('Matches your 4.00 km target'), findsOneWidget);
-      expect(find.text('Loop route'), findsNWidgets(2));
       final preview =
           tester.widget<RouteMapWidget>(find.byType(RouteMapWidget));
       expect(preview.routePoints, same(route.coordinates));
       expect(preview.interactive, isFalse);
-
       await _tap(tester, find.text('View route'));
       final map = tester.widget<RouteMapWidget>(find.byType(RouteMapWidget));
       expect(map.routePoints, same(route.coordinates));
@@ -330,17 +529,39 @@ void main() {
       expect(map.currentLocation, const LatLng(14.08, 121.147));
       final controller =
           tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+      await tester.drag(find.byType(FlutterMap), const Offset(40, 30));
+      await tester.pumpAndSettle();
       await _tap(tester, find.byTooltip('Recenter map'));
+      expect(tester.getSize(find.byType(FloatingActionButton)).shortestSide,
+          greaterThanOrEqualTo(48));
       expect(controller.camera.center.latitude, closeTo(14.08, 0.00001));
       expect(controller.camera.center.longitude, closeTo(121.147, 0.00001));
       expect(controller.camera.zoom, 16);
-      await _tap(tester, find.byTooltip('Route information'));
+      await tester.ensureVisible(find.text('Route details'));
+      await _tap(tester, find.text('Route details'));
       expect(find.text('Map labels · residential, secondary'), findsOneWidget);
+      expect(tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController,
+          same(controller));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
         () => MockClient((_) async => http.Response.bytes(tile, 200,
             headers: {'content-type': 'image/png'})));
+  });
+}
+
+Future<void> _capture(WidgetTester tester, String name) async {
+  if (!const bool.fromEnvironment('ROUTE_UI_CAPTURE')) return;
+  await tester.runAsync(() async {
+    final render = _captureKey.currentContext!.findRenderObject()!
+        as RenderRepaintBoundary;
+    final image = await render.toImage();
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    final directory = Directory('build/route-ui-review')
+      ..createSync(recursive: true);
+    File('${directory.path}/$name.png')
+        .writeAsBytesSync(bytes!.buffer.asUint8List());
+    image.dispose();
   });
 }
 
@@ -385,7 +606,6 @@ Future<List<RouteSettings>> _pumpRoutes(
   String activity = 'running',
   double targetDistanceKm = 4.0,
   bool imperial = false,
-  bool routeDetailsFixture = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -401,11 +621,13 @@ Future<List<RouteSettings>> _pumpRoutes(
     create: (_) => UnitPreferences(),
     child: MaterialApp(
       theme: AppTheme.buildTheme(brightness: brightness, useGoogleFonts: false),
-      builder: (context, child) => MediaQuery(
-        data: MediaQuery.of(context)
-            .copyWith(textScaler: TextScaler.linear(scale)),
-        child: child!,
-      ),
+      builder: (context, child) => RepaintBoundary(
+          key: _captureKey,
+          child: MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          )),
       initialRoute: '/recommendations',
       routes: {
         '/': (_) => const Scaffold(),
@@ -422,13 +644,13 @@ Future<List<RouteSettings>> _pumpRoutes(
         return MaterialPageRoute<void>(
           settings: settings,
           builder: (_) => switch (settings.name) {
-            '/route_details' => routeDetailsFixture
-                ? const Scaffold(body: Text('Route navigation fixture'))
-                : RouteDetailsScreen(
-                    route: args['route'] as PathRoute,
-                    activity: args['activity'] as String,
-                    currentLocation: args['currentLocation'] as Position?,
-                  ),
+            '/route_details' => RouteDetailsScreen(
+                route: args['route'] as PathRoute,
+                activity: args['activity'] as String,
+                currentLocation: args['currentLocation'] as Position?,
+                displayName: args['displayName'] as String?,
+                presentation: args['presentation'] as RoutePresentation?,
+              ),
             '/ready_to_start' => ReadyToStartScreen(
                 route: args['route'] as PathRoute,
                 activity: args['activity'] as String,

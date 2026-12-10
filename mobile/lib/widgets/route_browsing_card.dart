@@ -15,6 +15,8 @@ class RouteBrowsingCard extends StatelessWidget {
     required this.actions,
     required this.onView,
     this.details = const [],
+    this.recommendation,
+    this.compactHeader = false,
   });
 
   final Widget preview;
@@ -25,6 +27,8 @@ class RouteBrowsingCard extends StatelessWidget {
   final Widget actions;
   final VoidCallback onView;
   final List<Widget> details;
+  final Widget? recommendation;
+  final bool compactHeader;
 
   @override
   Widget build(BuildContext context) {
@@ -50,16 +54,32 @@ class RouteBrowsingCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(AppRadii.control),
                 child: preview),
             const SizedBox(height: AppSpacing.lg),
-            Semantics(
-                header: true,
-                child: Text(name, style: theme.textTheme.titleMedium)),
-            const SizedBox(height: AppSpacing.xs),
-            Row(children: [
-              Icon(activityIcon, size: 20, color: colors.onSurfaceVariant),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(child: Text(activity, style: supportingStyle)),
-              actions,
-            ]),
+            if (compactHeader)
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(
+                    child: Semantics(
+                        header: true,
+                        child: Text(name, style: theme.textTheme.titleMedium))),
+                SizedBox.square(
+                    dimension: AppSizes.touchTarget, child: actions),
+              ])
+            else ...[
+              Semantics(
+                  header: true,
+                  child: Text(name, style: theme.textTheme.titleMedium)),
+              const SizedBox(height: AppSpacing.xs),
+              Row(children: [
+                Icon(activityIcon, size: 20, color: colors.onSurfaceVariant),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(child: Text(activity, style: supportingStyle)),
+                actions,
+              ]),
+            ],
+            if (recommendation != null) ...[
+              const SizedBox(height: AppSpacing.xs),
+              recommendation!,
+              const SizedBox(height: AppSpacing.sm),
+            ],
             const SizedBox(height: AppSpacing.xs),
             Text(metrics, style: theme.textTheme.titleSmall),
             ...details,

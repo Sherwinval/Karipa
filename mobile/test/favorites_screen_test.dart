@@ -194,6 +194,48 @@ void main() {
             headers: {'content-type': 'image/png'})));
   });
   Finder heart(String name) => find.byTooltip('Remove $name from saved routes');
+  for (final resolvedName in [null, 'Near F. Platon Street Loop A']) {
+    testWidgets(
+        '${resolvedName ?? 'generated fallback name'} survives saving and favorites reload',
+        (tester) async {
+      final tile = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aEOQAAAAASUVORK5CYII=');
+      await http.runWithClient(() async {
+        final original = PathRoute.fromJson({
+          ...route().toJson(),
+          'name': resolvedName ?? 'Loop route',
+          'rank': 2,
+          'isTopRecommendation': false
+        });
+        final favorites = await pump(tester,
+            home: RecommendedRoutesScreen(
+                routes: [original],
+                activity: 'walking',
+                targetDistanceKm: 2.5));
+        final displayName = resolvedName ?? 'Loop Route 2';
+        expect(find.text(displayName), findsOneWidget);
+        await tester.ensureVisible(find.byTooltip('Save route'));
+        await tester.tap(find.byTooltip('Save route'));
+        await tester.pumpAndSettle();
+        await favorites.loadFavorites();
+        await tester.pumpAndSettle();
+        expect(favorites.favorites.single.name, original.name);
+        expect(favorites.favorites.single.id, original.id);
+        expect(favorites.favorites.single.coordinates, original.coordinates);
+        final context = tester.element(find.text('Recommended Routes'));
+        Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const FavoritesScreen()));
+        await tester.pumpAndSettle();
+        expect(find.text(displayName), findsOneWidget);
+        expect(find.byTooltip('Remove $displayName from saved routes'),
+            findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+          () => MockClient((_) async => http.Response.bytes(tile, 200,
+              headers: {'content-type': 'image/png'})));
+    });
+  }
   Future<void> tap(WidgetTester tester, Finder finder) async {
     await tester.ensureVisible(finder);
     await tester.pumpAndSettle();
@@ -369,13 +411,12 @@ void main() {
     await pump(tester, saved: [
       PathRoute.fromJson({'id': 'legacy'})
     ]);
-    expect(find.text('Generated route'), findsOneWidget);
+    expect(find.text('Route 1'), findsOneWidget);
     expect(find.text('Distance unavailable · Time estimate unavailable'),
         findsOneWidget);
     expect(find.text('Map preview unavailable'), findsOneWidget);
-    await tap(tester, heart('Generated route'));
-    expect(
-        find.text('‘Generated route’ will be removed from your saved routes.'),
+    await tap(tester, heart('Route 1'));
+    expect(find.text('‘Route 1’ will be removed from your saved routes.'),
         findsOneWidget);
     await tap(tester, find.text('Keep route'));
     await tap(tester, find.text('View route'));

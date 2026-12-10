@@ -14,6 +14,7 @@ import {
   type RoutePreferences,
 } from '../services/routingService.js';
 import { rankCandidateRoutes } from '../services/routeRankingService.js';
+import { assignLocationRouteNames } from '../services/routeLocationNaming.js';
 import {
   interpretRoutePreferences,
   isGroqEnabled,
@@ -148,9 +149,11 @@ routeRouter.post('/generate', async (req, res) => {
       });
       return;
     }
+    const namedRoutes = await assignLocationRouteNames(rankedRoutes);
+    logStage('location_naming');
     res.json({
       success: true,
-      routes: rankedRoutes,
+      routes: namedRoutes,
       meta: {
         totalGenerated: candidates.length,
         activity,

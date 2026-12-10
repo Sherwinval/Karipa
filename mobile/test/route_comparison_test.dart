@@ -103,17 +103,17 @@ void main() {
             ),
             scale: scale);
         expect(find.byType(RouteComparisonBanner), findsOneWidget);
-        expect(find.text(insight), findsOneWidget);
-        await tester.scrollUntilVisible(find.text('#1 Recommended'), 150);
-        expect(find.text('#1 Recommended'), findsOneWidget);
-        await tester.scrollUntilVisible(find.text(reason), 120);
-        expect(find.text(reason), findsOneWidget);
+        expect(find.text(insight), findsNothing);
+        await tester.scrollUntilVisible(find.text('Recommended'), 150);
+        expect(find.text('Recommended'), findsOneWidget);
+        await tester.scrollUntilVisible(find.text('View route'), 120);
+        expect(find.text(reason), findsNothing);
         expect(tester.takeException(), isNull);
       });
     }
   }
 
-  testWidgets('details show the comparison, recommendation, and route reason',
+  testWidgets('details show only selected route facts and recommendation',
       (tester) async {
     await pumpScreen(
         tester,
@@ -121,10 +121,10 @@ void main() {
           route: PathRoute.fromJson(routeJson()),
           activity: 'running',
         ));
-    expect(find.text('#1 Recommended'), findsOneWidget);
-    expect(find.byType(RouteComparisonBanner), findsOneWidget);
-    expect(find.text(insight), findsOneWidget);
-    expect(find.text('AI comparison: $reason'), findsOneWidget);
+    expect(find.text('Recommended'), findsOneWidget);
+    expect(find.byType(RouteComparisonBanner), findsNothing);
+    expect(find.text(insight), findsNothing);
+    expect(find.text('AI comparison: $reason'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -139,7 +139,8 @@ void main() {
           route: PathRoute.fromJson(json),
           activity: 'running',
         ));
-    expect(find.text('Fallback ranking'), findsOneWidget);
+    expect(find.text('Fallback ranking'), findsNothing);
+    expect(find.text('Recommended'), findsOneWidget);
     expect(find.text('#1 Recommended'), findsNothing);
     expect(find.byType(RouteComparisonBanner), findsNothing);
     expect(tester.takeException(), isNull);

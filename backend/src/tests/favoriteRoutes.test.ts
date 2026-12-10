@@ -40,6 +40,18 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe('favorite routes API', () => {
+  it('preserves a resolved location name through saving and listing', async () => {
+    const name = 'Near Sample Avenue Loop B';
+    const saved = await request(app).post('/api/routes').auth(token, { type: 'bearer' }).send({ ...payload, name });
+    expect(saved.status).toBe(201);
+    expect(saved.body.route.name).toBe(name);
+    const data = mocks.create.mock.calls[0][0].data;
+    expect(decryptLocationData(data.routeData)).toMatchObject({ name });
+    mocks.findMany.mockResolvedValue([{ ...row(data.routeData), name }]);
+    const listed = await request(app).get('/api/routes').auth(token, { type: 'bearer' });
+    expect(listed.status).toBe(200);
+    expect(listed.body.routes[0].name).toBe(name);
+  });
   it('validates and encrypts complete geometry and metadata with a default title', async () => {
     const response = await request(app).post('/api/routes').auth(token, { type: 'bearer' }).send(payload);
     expect(response.status).toBe(201);
