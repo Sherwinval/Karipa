@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/route_progress_tracker.dart';
+import '../../theme/design_tokens.dart';
 
 class NavigationTopBanner extends StatelessWidget {
   const NavigationTopBanner({super.key, required this.progress});
@@ -28,29 +29,35 @@ class NavigationTopBanner extends StatelessWidget {
     final (icon, headline, detail) = switch (true) {
       _ when offRoute => (
           Icons.warning_amber,
-          'Off route • Head back toward path',
-          '${gap.round()} m back to route'
+          'Away from the planned route',
+          'About ${gap.round()} m from the path'
         ),
-      _ when arriving => (Icons.sports_score, 'Arriving at Finish', null),
+      _ when arriving => (Icons.sports_score, 'Near route finish', null),
       _ when nearTurn => (
           _turnIcon(turn),
-          '${turn.instruction} in ${turn.distanceMeters.round()} m',
-          null
+          '${_pathChange(turn)} in about ${turn.distanceMeters.round()} m',
+          'Estimated from route shape'
         ),
       _ => (
           Icons.straight,
-          '${gap == null ? 'Head' : 'Continue'} $direction',
-          turn == null ? null : 'Next turn in ${turn.distanceMeters.round()} m'
+          'Route heads $direction',
+          turn == null
+              ? null
+              : 'Path bends in about ${turn.distanceMeters.round()} m'
         ),
     };
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final foreground =
+        offRoute ? scheme.onErrorContainer : scheme.onPrimaryContainer;
     return Material(
-      color: offRoute ? const Color(0xFF84421F) : const Color(0xFF0B5E42),
-      borderRadius: BorderRadius.circular(16),
+      color: offRoute ? scheme.errorContainer : scheme.primaryContainer,
+      borderRadius: BorderRadius.circular(AppRadii.panel),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
           children: [
-            Icon(icon, color: Colors.white, size: 32),
+            Icon(icon, color: foreground, size: 26),
             const SizedBox(width: 8),
             Expanded(
               child: Column(
@@ -58,12 +65,12 @@ class NavigationTopBanner extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(headline,
-                      style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white)),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700, color: foreground)),
                   if (detail != null)
-                    Text(detail, style: const TextStyle(color: Colors.white)),
+                    Text(detail,
+                        style: theme.textTheme.bodySmall
+                            ?.copyWith(color: foreground)),
                 ],
               ),
             ),
@@ -71,6 +78,11 @@ class NavigationTopBanner extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String _pathChange(RouteTurn turn) {
+    if (turn.angle.abs() >= 150) return 'Path doubles back';
+    return turn.angle > 0 ? 'Path bends right' : 'Path bends left';
   }
 
   IconData _turnIcon(RouteTurn turn) {

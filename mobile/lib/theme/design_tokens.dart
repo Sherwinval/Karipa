@@ -22,6 +22,19 @@ abstract final class KaripaPalette {
   static const darkDisabled = Color(0xFF344954);
 }
 
+/// Surface and foreground roles scoped to the light Home and Profile screens.
+abstract final class KaripaLightSurfaces {
+  static const homeHero = KaripaPalette.veniceBlue;
+  static const homeHeroHeadline = KaripaPalette.merino;
+  static const homeHeroSupporting = KaripaPalette.paleBlue;
+  static const homeHeroAction = KaripaPalette.paleBlue;
+  static const homeHeroActionForeground = KaripaPalette.veniceBlue;
+  static final homeHeaderDivider =
+      KaripaPalette.veniceBlue.withValues(alpha: 0.22);
+  static final supportingBorder =
+      KaripaPalette.lightOutline.withValues(alpha: 0.30);
+}
+
 /// Functional feedback colors shared by the light and dark themes.
 abstract final class KaripaStatusColors {
   static const lightError = Color(0xFF9A332A);

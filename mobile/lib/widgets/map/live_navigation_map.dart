@@ -8,6 +8,7 @@ import 'navigation_camera.dart';
 import 'navigation_map_controls.dart';
 import 'navigation_puck_marker.dart';
 import 'navigation_top_banner.dart';
+import 'route_map_attribution.dart';
 import 'upcoming_turn_arrow_marker.dart';
 
 class LiveNavigationMap extends StatefulWidget {
@@ -75,17 +76,18 @@ class _LiveNavigationMapState extends State<LiveNavigationMap>
           points: completed,
           color: progress == null
               ? MapPolylineStyle.recorded
-              : const Color(0x8C94A3B8),
+              : MapPolylineStyle.inactive,
           casing: progress == null
               ? MapPolylineStyle.recordedCasing
-              : Colors.transparent,
+              : MapPolylineStyle.inactiveCasing,
         ),
       if (remaining.length > 1)
         MapPolylineStyle.line(
           points: remaining,
-          color: const Color(0xF23B00ED),
-          casing: MapPolylineStyle.recordedCasing,
-          width: 3.6,
+          color: MapPolylineStyle.planned,
+          casing: MapPolylineStyle.plannedCasing,
+          width: MapPolylineStyle.detailRouteWidth,
+          casingWidth: 1.5,
         ),
     ];
   }
@@ -131,6 +133,13 @@ class _LiveNavigationMapState extends State<LiveNavigationMap>
   Widget build(BuildContext context) {
     final progress = widget.progress;
     return LayoutBuilder(builder: (context, constraints) {
+      final credit =
+          RouteMapAttribution.measure(context, constraints.maxWidth - 16);
+      final bottomInset = credit.height + 8;
+      final compact = constraints.maxHeight - bottomInset < 200;
+      final controlHeight = compact || widget.route.length < 2 ? 48 : 102;
+      final bannerHeight =
+          constraints.maxHeight - bottomInset - controlHeight - 12;
       return Stack(
         fit: StackFit.expand,
         children: [
@@ -154,17 +163,30 @@ class _LiveNavigationMapState extends State<LiveNavigationMap>
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: 'com.karipa.app',
               ),
-              PolylineLayer(polylines: _lines()),
+              PolylineLayer(polylines: _lines(), simplificationTolerance: 0),
               Builder(builder: _markers),
             ],
           ),
-          if (progress != null)
+          if (progress != null && bannerHeight > 0)
             Positioned(
               top: 6,
               left: 16,
               right: 16,
-              child: NavigationTopBanner(progress: progress),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: bannerHeight),
+                child: SingleChildScrollView(
+                  primary: false,
+                  child: NavigationTopBanner(progress: progress),
+                ),
+              ),
             ),
+          PositionedDirectional(
+            start: 8,
+            bottom: 4,
+            width: credit.width,
+            height: credit.height,
+            child: const IgnorePointer(child: RouteMapAttribution()),
+          ),
           ValueListenableBuilder(
             valueListenable: _rotation,
             builder: (_, rotation, __) => NavigationMapControls(
@@ -172,7 +194,11 @@ class _LiveNavigationMapState extends State<LiveNavigationMap>
               headingUp: _camera.headingUp,
               showRecenter: !_camera.following,
               overview: _camera.overview,
-              compact: constraints.maxHeight < 200,
+              compact: compact,
+              bottomInset: bottomInset,
+              recenterIconOnly: compact &&
+                  (constraints.maxWidth < 300 ||
+                      MediaQuery.textScalerOf(context).scale(16) > 22),
               onCompass: () {
                 setState(_camera.toggleCompass);
                 _follow();

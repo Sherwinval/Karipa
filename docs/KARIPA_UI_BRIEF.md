@@ -2,7 +2,7 @@
 
 Karipa is the project, technical, and user-facing identity.
 Represent walking, jogging, running, and cycling equally.
-Light mode uses Merino for pages and navigation, Warm Ivory for cards, Pale Blue for the Home hero, and Venice Blue for primary actions. Use blue for selected controls and the shared glass navigation. Keep Olive and Sage in supporting roles. Dark mode uses Ink-derived surfaces and neutral-light text, with Rock Blue for interaction and key metrics. Use shared `ColorScheme` and `KaripaColors` roles. Exact values, status exceptions, and checked contrast pairs are in the [approved design system](karipa-design-system.md).
+Light mode uses Merino for pages and navigation, Warm Ivory for cards, and Venice Blue for primary actions. The light Home hero uses Venice Blue with a Pale Blue primary action. Home and Profile share their structure across themes. Use blue for selected controls and the shared glass navigation. Keep Olive and Sage in supporting roles. Dark mode uses Ink-derived surfaces and neutral-light text, with Rock Blue for interaction and key metrics. Use shared `ColorScheme` and `KaripaColors` roles. Exact values, status exceptions, and checked contrast pairs are in the [approved design system](karipa-design-system.md).
 
 Official assets: mobile/assets/branding/karipa-logo.png and karipa-wordmark.png.
 Both PNGs are fully opaque, with baked-in textured dark backgrounds.

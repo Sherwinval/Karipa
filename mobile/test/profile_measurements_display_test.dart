@@ -10,18 +10,21 @@ import 'package:karipa/screens/profile_screen.dart';
 import 'package:karipa/services/auth_service.dart';
 import 'package:karipa/services/unit_preferences.dart';
 import 'package:karipa/theme/app_theme.dart';
+import 'package:karipa/theme/design_tokens.dart';
 
 import 'package:karipa/services/theme_service.dart';
 
 void main() {
   for (final (width, height, scale, guest, brightness) in [
     (320.0, 640.0, 2.0, false, Brightness.light),
+    (320.0, 640.0, 2.0, false, Brightness.dark),
     (360.0, 740.0, 1.0, true, Brightness.dark),
     (390.0, 844.0, 1.0, false, Brightness.light),
     (430.0, 800.0, 1.5, false, Brightness.dark),
     (640.0, 360.0, 2.0, true, Brightness.light),
   ]) {
-    testWidgets('Profile summary fits $width at $scale, guest $guest',
+    testWidgets(
+        'Profile summary fits $width at $scale ($brightness, guest $guest)',
         (tester) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = Size(width, height);
@@ -36,6 +39,49 @@ void main() {
         expect(find.byType(TextFormField), findsNothing);
         expect(find.text(guest ? 'Guest account' : 'Signed in'),
             guest ? findsOneWidget : findsNWidgets(2));
+        final photo = find.byTooltip('Change profile photo');
+        expect(tester.getSize(photo).shortestSide, greaterThanOrEqualTo(48));
+        final units = tester.widget<SegmentedButton<UnitSystem>>(
+            find.byType(SegmentedButton<UnitSystem>));
+        final scheme = Theme.of(tester.element(photo)).colorScheme;
+        final name =
+            find.text(guest ? 'Guest' : 'Alexandria A Very Long Family Name');
+        expect(
+            tester.getRect(photo).right, lessThan(tester.getRect(name).left));
+        for (final anchor in [
+          photo,
+          find.text('Body measurements'),
+          find.text('Preferences'),
+          find.text('Activity & account'),
+        ]) {
+          expect(
+            find.ancestor(
+              of: anchor,
+              matching: find.byWidgetPredicate((widget) =>
+                  widget is Material &&
+                  (widget.color == KaripaPalette.paleBlue ||
+                      widget.color == scheme.surfaceContainerLow)),
+            ),
+            findsNothing,
+          );
+        }
+        expect(
+          find.byWidgetPredicate((widget) =>
+              widget is Divider &&
+              widget.height == AppSpacing.xl &&
+              widget.thickness == 1),
+          findsNWidgets(3),
+        );
+        if (!guest) {
+          final edit = find.widgetWithText(TextButton, 'Edit');
+          expect(tester.getRect(edit).left,
+              greaterThan(tester.getRect(find.text('Body measurements')).left));
+        }
+        expect(units.style!.backgroundColor!.resolve({WidgetState.selected}),
+            scheme.tertiaryContainer);
+        expect(units.style!.foregroundColor!.resolve({WidgetState.selected}),
+            scheme.onTertiaryContainer);
+        expect(units.style!.backgroundColor!.resolve({}), scheme.surface);
         await tester.ensureVisible(find.text('How measurements are used'));
         await tester.tap(find.text('How measurements are used'));
         await tester.pumpAndSettle();
@@ -45,8 +91,9 @@ void main() {
         await tester.tap(find.text('Imperial'));
         await tester.pumpAndSettle();
         expect(find.text('mi · ft · lb'), findsOneWidget);
-        await tester
-            .ensureVisible(find.text(guest ? 'Exit Guest Mode' : 'Sign Out'));
+        final exit = find.text(guest ? 'Exit Guest Mode' : 'Sign Out');
+        await tester.ensureVisible(exit);
+        expect(exit.hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     });
@@ -359,7 +406,7 @@ void main() {
 
       expect(
         find.byWidgetPredicate((widget) {
-          if (widget is! Container || widget.decoration is! BoxDecoration) {
+          if (widget is! Ink || widget.decoration is! BoxDecoration) {
             return false;
           }
           return (widget.decoration! as BoxDecoration).image?.image

@@ -1,24 +1,5 @@
 part of 'profile_screen.dart';
 
-class _ProfileSurface extends StatelessWidget {
-  const _ProfileSurface({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(AppRadii.panel),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: child,
-      ),
-    );
-  }
-}
-
 class _MeasurementSummary extends StatelessWidget {
   const _MeasurementSummary({required this.height, required this.weight});
   final String height;
@@ -56,22 +37,33 @@ class _ProfileDisclosure extends StatelessWidget {
   final String title;
   final String details;
   @override
-  Widget build(BuildContext context) => ExpansionTile(
-        tilePadding: EdgeInsets.zero,
-        childrenPadding: const EdgeInsets.only(bottom: AppSpacing.md),
-        shape: const Border(),
-        collapsedShape: const Border(),
-        minTileHeight: AppSizes.touchTarget,
-        expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
-            ? AnimationStyle.noAnimation
-            : null,
-        title: Text(title, style: Theme.of(context).textTheme.bodySmall),
-        children: [
-          Text(details,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant))
-        ],
-      );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: AppSpacing.md),
+      shape: const Border(),
+      collapsedShape: const Border(),
+      minTileHeight: AppSizes.touchTarget,
+      backgroundColor: Colors.transparent,
+      collapsedBackgroundColor: Colors.transparent,
+      iconColor: scheme.primary,
+      collapsedIconColor: scheme.primary,
+      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+      expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : null,
+      title: Text(title,
+          style: theme.textTheme.bodySmall
+              ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w600)),
+      children: [
+        Text(details,
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: scheme.onSurfaceVariant))
+      ],
+    );
+  }
 }
 
 class _EditProfileNameDialog extends StatefulWidget {

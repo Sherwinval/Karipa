@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:latlong2/latlong.dart';
 import '../models/route_model.dart';
 import '../services/unit_preferences.dart';
+import '../widgets/route_map_widget.dart';
 
 class ReadyToStartScreen extends StatelessWidget {
   final PathRoute route;
@@ -85,6 +87,21 @@ class ReadyToStartScreen extends StatelessWidget {
                                 Theme.of(context).colorScheme.onSurfaceVariant),
                       ),
                     ),
+                    if (route.coordinates.isNotEmpty) ...[
+                      const SizedBox(height: 24),
+                      SizedBox(
+                        height: (MediaQuery.sizeOf(context).height * 0.3)
+                            .clamp(180.0, 248.0),
+                        child: RouteMapWidget(
+                          routePoints: route.coordinates,
+                          currentLocation: currentLocation == null
+                              ? null
+                              : LatLng(currentLocation!.latitude,
+                                  currentLocation!.longitude),
+                          initialZoom: 15.5,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 36),
 
                     // Summary Stats Card

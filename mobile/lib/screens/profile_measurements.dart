@@ -8,28 +8,48 @@ extension _ProfileMeasurements on _ProfileScreenState {
     ColorScheme colorScheme,
     UnitPreferences units,
   ) {
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Body measurements', style: theme.textTheme.titleMedium),
+        Text('Optional',
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: colorScheme.onSurfaceVariant)),
+      ],
+    );
+    final edit =
+        authService.isAuthenticated && _profileLoaded && !_isEditingMeasurements
+            ? TextButton(
+                onPressed: _profileSaving ? null : _beginEditingMeasurements,
+                child: const Text('Edit'),
+              )
+            : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: AppSpacing.sm,
+        LayoutBuilder(builder: (context, constraints) {
+          if (edit != null &&
+              constraints.maxWidth < 320 &&
+              MediaQuery.textScalerOf(context).scale(14) > 18) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                heading,
+                Align(alignment: AlignmentDirectional.centerEnd, child: edit),
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Body measurements', style: theme.textTheme.titleMedium),
-                Text('Optional',
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: colorScheme.onSurfaceVariant)),
-              ]),
-              if (authService.isAuthenticated &&
-                  _profileLoaded &&
-                  !_isEditingMeasurements)
-                TextButton(
-                    onPressed:
-                        _profileSaving ? null : _beginEditingMeasurements,
-                    child: const Text('Edit')),
-            ]),
+              Expanded(child: heading),
+              if (edit != null) ...[
+                const SizedBox(width: AppSpacing.sm),
+                edit,
+              ],
+            ],
+          );
+        }),
         const SizedBox(height: AppSpacing.md),
         if (!authService.isAuthenticated) ...[
           const _MeasurementSummary(height: 'Not set', weight: 'Not set'),

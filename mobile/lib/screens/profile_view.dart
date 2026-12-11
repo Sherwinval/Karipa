@@ -6,19 +6,30 @@ extension _ProfileView on _ProfileScreenState {
     final authService = Provider.of<AuthService>(context);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final light = theme.brightness == Brightness.light;
     final units = context.watch<UnitPreferences>();
     if (_renderedUnitSystem != units.system) {
       _syncControllersToDraft(units);
     }
 
     final pageColor = colorScheme.surface;
-    final headerInset =
-        AppSpacing.pageMargin(MediaQuery.sizeOf(context).width) - AppSpacing.sm;
+    final pageMargin = AppSpacing.pageMargin(MediaQuery.sizeOf(context).width);
+    final dividerColor = light
+        ? KaripaLightSurfaces.supportingBorder
+        : colorScheme.outlineVariant;
+    Widget section(Widget content) =>
+        Material(type: MaterialType.transparency, child: content);
+    final sectionDivider = Divider(
+      height: AppSpacing.xl,
+      thickness: 1,
+      color: dividerColor,
+    );
 
     return MainSection(
       backgroundColor: pageColor,
       appBar: AppBar(
         automaticallyImplyLeading: MainTabScope.maybeOf(context) == null,
+        titleSpacing: pageMargin,
         title: const Text('Profile',
             style: TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: pageColor,
@@ -27,121 +38,22 @@ extension _ProfileView on _ProfileScreenState {
       body: SafeArea(
         bottom: false,
         child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-              AppSpacing.sm,
-              AppSpacing.lg,
-              AppSpacing.sm,
+          padding: EdgeInsets.fromLTRB(pageMargin, AppSpacing.lg, pageMargin,
               AppSpacing.lg + MediaQuery.paddingOf(context).bottom),
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Padding(
-                padding: EdgeInsets.symmetric(horizontal: headerInset),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Semantics(
-                      button: authService.isAuthenticated,
-                      label: _photoSaving
-                          ? 'Saving profile photo'
-                          : 'Change profile photo',
-                      child: Tooltip(
-                          message: 'Change profile photo',
-                          child: InkWell(
-                            onTap: authService.isAuthenticated && !_photoSaving
-                                ? _changeProfilePhoto
-                                : null,
-                            customBorder: const CircleBorder(),
-                            child: SizedBox(
-                                width: 72,
-                                height: 72,
-                                child: Stack(children: [
-                                  Container(
-                                      width: 72,
-                                      height: 72,
-                                      decoration: BoxDecoration(
-                                          color: colorScheme.surfaceContainer,
-                                          shape: BoxShape.circle,
-                                          image: _profilePhotoBytes == null
-                                              ? null
-                                              : DecorationImage(
-                                                  image: MemoryImage(
-                                                      _profilePhotoBytes!),
-                                                  fit: BoxFit.cover)),
-                                      child: _profilePhotoBytes == null
-                                          ? Icon(Icons.person_outline,
-                                              size: 36,
-                                              color:
-                                                  colorScheme.onSurfaceVariant)
-                                          : null),
-                                  if (authService.isAuthenticated)
-                                    Positioned(
-                                        right: 0,
-                                        bottom: 0,
-                                        child: CircleAvatar(
-                                            radius: 14,
-                                            backgroundColor:
-                                                colorScheme.surfaceContainer,
-                                            child: _photoSaving
-                                                ? const SizedBox(
-                                                    width: 16,
-                                                    height: 16,
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                            strokeWidth: 2))
-                                                : Icon(
-                                                    Icons.camera_alt_outlined,
-                                                    size: 16,
-                                                    color: colorScheme
-                                                        .onSurface))),
-                                ])),
-                          )),
-                    ),
-                    const SizedBox(width: AppSpacing.lg),
-                    Expanded(
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                          Text(
-                              authService.isGuest
-                                  ? 'Guest'
-                                  : (authService.name ?? 'Karipa Athlete'),
-                              style: theme.textTheme.titleLarge),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                              authService.isAuthenticated
-                                  ? 'Signed in'
-                                  : 'Guest account',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colorScheme.onSurfaceVariant)),
-                          if (authService.isAuthenticated)
-                            TextButton(
-                                onPressed: () => _editProfileName(authService),
-                                child: const Text('Edit name')),
-                          if (authService.isGuest)
-                            TextButton(
-                                onPressed: () {
-                                  authService.logout();
-                                  Navigator.pushNamedAndRemoveUntil(
-                                      context, '/login', (route) => false);
-                                },
-                                child: const Text('Sign In')),
-                        ])),
-                  ],
-                )),
-            const SizedBox(height: AppSpacing.xl),
+            section(_buildIdentity(context, authService)),
+            sectionDivider,
 
-            _ProfileSurface(
-                child: _buildMeasurementsSection(
-                    authService, theme, colorScheme, units)),
-            const SizedBox(height: 20),
-            _ProfileSurface(
-                child: _buildUnitSystemSection(units, theme, colorScheme)),
-            const SizedBox(height: 20),
+            section(_buildMeasurementsSection(
+                authService, theme, colorScheme, units)),
+            sectionDivider,
+            section(_buildUnitSystemSection(units, theme, dividerColor)),
+            sectionDivider,
 
-            _ProfileSurface(
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+            section(Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   Text('Activity & account',
                       style: theme.textTheme.titleMedium),
                   const SizedBox(height: AppSpacing.sm),
@@ -158,10 +70,6 @@ extension _ProfileView on _ProfileScreenState {
                           Navigator.pushNamed(context, '/activity_history');
                         }
                       }),
-                  Divider(
-                      height: 1,
-                      indent: AppSizes.icon + AppSpacing.xxl,
-                      color: colorScheme.onSurface.withValues(alpha: 0.12)),
                   ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: const Icon(Icons.person_outline),
@@ -169,75 +77,183 @@ extension _ProfileView on _ProfileScreenState {
                       subtitle: Text(authService.isAuthenticated
                           ? 'Signed in'
                           : 'Guest session')),
-                  Divider(
-                      height: 1,
-                      indent: AppSizes.icon + AppSpacing.xxl,
-                      color: colorScheme.onSurface.withValues(alpha: 0.12)),
                   const ListTile(
                       contentPadding: EdgeInsets.zero,
                       leading: Icon(Icons.info_outline),
                       title: Text('About Karipa'),
                       subtitle: Text('v1.0.0')),
                 ])),
-            const SizedBox(height: 24),
+            const SizedBox(height: AppSpacing.xl),
 
             // Logout / Exit Button
-            Padding(
-                padding: EdgeInsets.symmetric(horizontal: headerInset),
-                child: OutlinedButton.icon(
-                  onPressed: () async {
-                    final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: Text(authService.isGuest
-                            ? 'Exit Guest Mode?'
-                            : 'Log Out?'),
-                        content: Text(authService.isGuest
-                            ? 'Are you sure you want to exit guest mode and return to sign in?'
-                            : 'Are you sure you want to sign out of Karipa?'),
-                        actions: [
-                          TextButton(
-                              onPressed: () => Navigator.pop(ctx, false),
-                              child: const Text('Cancel')),
-                          ElevatedButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: Text(authService.isGuest
-                                ? 'Exit Guest Mode'
-                                : 'Log Out'),
-                          ),
-                        ],
+            OutlinedButton.icon(
+              onPressed: () async {
+                final confirm = await showDialog<bool>(
+                  context: context,
+                  builder: (ctx) => AlertDialog(
+                    title: Text(
+                        authService.isGuest ? 'Exit Guest Mode?' : 'Log Out?'),
+                    content: Text(authService.isGuest
+                        ? 'Are you sure you want to exit guest mode and return to sign in?'
+                        : 'Are you sure you want to sign out of Karipa?'),
+                    actions: [
+                      TextButton(
+                          onPressed: () => Navigator.pop(ctx, false),
+                          child: const Text('Cancel')),
+                      ElevatedButton(
+                        onPressed: () => Navigator.pop(ctx, true),
+                        child: Text(authService.isGuest
+                            ? 'Exit Guest Mode'
+                            : 'Log Out'),
                       ),
-                    );
-
-                    if (confirm == true) {
-                      await authService.logout();
-                      if (context.mounted) {
-                        Navigator.pushNamedAndRemoveUntil(
-                            context, '/login', (route) => false);
-                      }
-                    }
-                  },
-                  style: OutlinedButton.styleFrom(
-                      minimumSize:
-                          const Size.fromHeight(AppSizes.buttonHeight)),
-                  icon: const Icon(Icons.logout, size: 20),
-                  label: Text(
-                    authService.isGuest ? 'Exit Guest Mode' : 'Sign Out',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.bold, fontSize: 15),
+                    ],
                   ),
-                )),
+                );
+
+                if (confirm == true) {
+                  await authService.logout();
+                  if (context.mounted) {
+                    Navigator.pushNamedAndRemoveUntil(
+                        context, '/login', (route) => false);
+                  }
+                }
+              },
+              style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(AppSizes.buttonHeight)),
+              icon: const Icon(Icons.logout, size: 20),
+              label: Text(
+                authService.isGuest ? 'Exit Guest Mode' : 'Sign Out',
+                style:
+                    const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+              ),
+            ),
           ]),
         ),
       ),
     );
   }
 
+  Widget _buildIdentity(
+    BuildContext context,
+    AuthService authService,
+  ) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final enlarged = MediaQuery.textScalerOf(context).scale(14) > 18;
+    final compactName = enlarged && MediaQuery.sizeOf(context).width < 360;
+    final portrait = BoxDecoration(
+      color: scheme.surfaceContainerLow,
+      shape: BoxShape.circle,
+      image: _profilePhotoBytes == null
+          ? null
+          : DecorationImage(
+              image: MemoryImage(_profilePhotoBytes!), fit: BoxFit.cover),
+    );
+    final portraitIcon = _profilePhotoBytes == null
+        ? Icon(Icons.person_outline, size: 36, color: scheme.primary)
+        : null;
+    final avatar = Semantics(
+      button: authService.isAuthenticated,
+      label: _photoSaving ? 'Saving profile photo' : 'Change profile photo',
+      child: Tooltip(
+        message: 'Change profile photo',
+        child: InkWell(
+          onTap: authService.isAuthenticated && !_photoSaving
+              ? _changeProfilePhoto
+              : null,
+          customBorder: const CircleBorder(),
+          child: SizedBox(
+            width: 72,
+            height: 72,
+            child: Stack(children: [
+              Ink(
+                  width: 72,
+                  height: 72,
+                  decoration: portrait,
+                  child: portraitIcon),
+              if (authService.isAuthenticated)
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: CircleAvatar(
+                    radius: 14,
+                    backgroundColor: scheme.primary,
+                    child: _photoSaving
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: scheme.onPrimary,
+                            ),
+                          )
+                        : Icon(
+                            Icons.camera_alt_outlined,
+                            size: 16,
+                            color: scheme.onPrimary,
+                          ),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
+    final actionStyle = TextButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm));
+    final identity = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          authService.isGuest
+              ? 'Guest'
+              : (authService.name ?? 'Karipa Athlete'),
+          style: compactName
+              ? theme.textTheme.titleLarge?.copyWith(fontSize: 20)
+              : theme.textTheme.titleLarge,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          authService.isAuthenticated ? 'Signed in' : 'Guest account',
+          style: theme.textTheme.bodySmall
+              ?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        if (authService.isAuthenticated)
+          TextButton(
+            style: actionStyle,
+            onPressed: () => _editProfileName(authService),
+            child: const Text('Edit name'),
+          ),
+        if (authService.isGuest)
+          TextButton(
+            style: actionStyle,
+            onPressed: () {
+              authService.logout();
+              Navigator.pushNamedAndRemoveUntil(
+                  context, '/login', (route) => false);
+            },
+            child: const Text('Sign In'),
+          ),
+      ],
+    );
+    return Row(
+      crossAxisAlignment:
+          enlarged ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+      children: [
+        avatar,
+        SizedBox(width: enlarged ? AppSpacing.sm : AppSpacing.lg),
+        Expanded(child: identity)
+      ],
+    );
+  }
+
   Widget _buildUnitSystemSection(
     UnitPreferences units,
     ThemeData theme,
-    ColorScheme colorScheme,
+    Color dividerColor,
   ) {
+    final colorScheme = theme.colorScheme;
+    final light = theme.brightness == Brightness.light;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text('Preferences', style: theme.textTheme.titleMedium),
       const SizedBox(height: AppSpacing.md),
@@ -251,8 +267,16 @@ extension _ProfileView on _ProfileScreenState {
         final vertical = constraints.maxWidth < 340 &&
             MediaQuery.textScalerOf(context).scale(14) > 18;
         return SegmentedButton<UnitSystem>(
-          style: const ButtonStyle(
-            minimumSize: WidgetStatePropertyAll(Size(48, 48)),
+          style: SegmentedButton.styleFrom(
+            backgroundColor: colorScheme.surface,
+            foregroundColor: colorScheme.onSurface,
+            selectedBackgroundColor: colorScheme.tertiaryContainer,
+            selectedForegroundColor: colorScheme.onTertiaryContainer,
+            side: BorderSide(
+                color: light ? colorScheme.primary : colorScheme.outline),
+          ).copyWith(
+            minimumSize:
+                const WidgetStatePropertyAll(Size.square(AppSizes.touchTarget)),
           ),
           direction: vertical ? Axis.vertical : Axis.horizontal,
           segments: const [
@@ -267,9 +291,12 @@ extension _ProfileView on _ProfileScreenState {
           title: 'About display units',
           details:
               'Choose how distances and profile measurements are displayed. Saved values remain unchanged. Imperial height is shown in decimal feet.'),
+      Divider(height: AppSpacing.md, thickness: 1, color: dividerColor),
       Consumer<ThemeService>(
           builder: (context, themeService, _) => SwitchListTile(
               contentPadding: EdgeInsets.zero,
+              inactiveThumbColor: colorScheme.primary,
+              inactiveTrackColor: colorScheme.surface,
               secondary: const Icon(Icons.dark_mode_outlined),
               title: const Text('Dark mode'),
               value: themeService.isDarkMode,

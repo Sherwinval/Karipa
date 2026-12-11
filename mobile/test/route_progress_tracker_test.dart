@@ -67,7 +67,7 @@ void main() {
     expect(eta(), const Duration(seconds: 250));
   });
 
-  testWidgets('banner announces a turn, an off-route warning and arrival',
+  testWidgets('banner distinguishes estimated bends, off-route and near finish',
       (tester) async {
     final tracker = RouteProgressTracker(loop)..update(const LatLng(0.0005, 0));
     Future<void> show() => tester.pumpWidget(MaterialApp(
@@ -75,14 +75,15 @@ void main() {
               body: NavigationTopBanner(key: UniqueKey(), progress: tracker)),
         ));
     await show();
-    expect(find.text('Turn right in 56 m'), findsOneWidget);
+    expect(find.text('Path bends right in about 56 m'), findsOneWidget);
+    expect(find.text('Estimated from route shape'), findsOneWidget);
     tracker.update(const LatLng(0.0005, -0.001));
     await show();
-    expect(find.text('Off route • Head back toward path'), findsOneWidget);
+    expect(find.text('Away from the planned route'), findsOneWidget);
     for (final point in loop.skip(1)) {
       tracker.update(point);
     }
     await show();
-    expect(find.text('Arriving at Finish'), findsOneWidget);
+    expect(find.text('Near route finish'), findsOneWidget);
   });
 }

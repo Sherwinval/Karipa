@@ -5,9 +5,12 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:karipa/services/route_progress_tracker.dart';
 import 'package:karipa/services/unit_preferences.dart';
+import 'package:karipa/theme/app_theme.dart';
+import 'package:karipa/theme/map_polyline_style.dart';
 import 'package:karipa/widgets/map/live_navigation_map.dart';
 import 'package:karipa/widgets/map/navigation_bottom_hud.dart';
 import 'package:karipa/widgets/map/navigation_puck_marker.dart';
+import 'package:karipa/widgets/map/route_map_attribution.dart';
 import 'package:karipa/widgets/map/upcoming_turn_arrow_marker.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -118,5 +121,52 @@ void main() {
     await tester.tap(find.text('Finish & review'));
     expect(paused && finished, isTrue);
     units.dispose();
+  });
+
+  testWidgets('live map reserves space for controls and attribution at 200%',
+      (tester) async {
+    const fix = LatLng(14.6, 120.9805);
+    final progress = RouteProgressTracker(route)..update(fix);
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.buildTheme(
+          brightness: Brightness.dark, useGoogleFonts: false),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: const TextScaler.linear(2)),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 320,
+            height: 160,
+            child: LiveNavigationMap(
+              route: route,
+              track: const [],
+              location: fix,
+              heading: 90,
+              accuracy: 5,
+              progress: progress,
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final lines =
+        tester.widget<PolylineLayer>(find.byType(PolylineLayer)).polylines;
+    expect(lines.first.color, MapPolylineStyle.inactive);
+    expect(lines.last.color, MapPolylineStyle.planned);
+    expect(find.byType(NavigationPuckMarker), findsOneWidget);
+    final banner = tester.getRect(find.byType(SingleChildScrollView));
+    final control = tester.getRect(find.byTooltip('Route overview'));
+    final credit = tester.getRect(find.byType(RouteMapAttribution));
+    expect(banner.overlaps(control), isFalse);
+    expect(control.overlaps(credit), isFalse);
+    await tester.drag(find.byType(FlutterMap), const Offset(-42, 0));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Re-center'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

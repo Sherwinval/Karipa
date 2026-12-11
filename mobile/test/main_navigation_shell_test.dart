@@ -384,6 +384,86 @@ void main() {
     });
   });
 
+  for (final (width, scale) in [(320.0, 2.0), (390.0, 1.0)]) {
+    testWidgets(
+        'Profile keeps open sections and scroll position when toggled at $width',
+        (tester) async {
+      final fixture = _Fixture();
+      await _mount(tester, fixture, width: width, scale: scale, run: () async {
+        await _tab(tester, 3);
+        final profile = find.byType(ProfileScreen);
+        final bar = find.byType(MainNavigationBar);
+        final state = tester.state(profile);
+        final scrollable = find.descendant(
+          of: profile,
+          matching: find.byType(Scrollable),
+        );
+        ScrollPosition scroll() =>
+            tester.state<ScrollableState>(scrollable).position;
+        final toggle = find.byType(SwitchListTile);
+        final signOut = find.widgetWithText(OutlinedButton, 'Sign Out');
+        for (final label in [
+          'How measurements are used',
+          'About display units'
+        ]) {
+          final row = find.text(label);
+          await Scrollable.ensureVisible(tester.element(row), alignment: 0.25);
+          await tester.pumpAndSettle();
+          await tester.tap(row);
+          await tester.pumpAndSettle();
+        }
+        await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.35);
+        await tester.pumpAndSettle();
+
+        List<Rect> layout() => [
+              for (final finder in [
+                find.byType(AppBar),
+                find.byTooltip('Change profile photo'),
+                find.text('Alex Long Family Name'),
+                find.text('Edit name'),
+                find.text('Body measurements'),
+                find.text('Edit'),
+                find.text('176 cm'),
+                find.text('72 kg'),
+                find.textContaining('published MET examples'),
+                find.byType(SegmentedButton<UnitSystem>),
+                find.textContaining('Imperial height'),
+                toggle,
+                find.text('Activity History'),
+                signOut,
+                bar,
+              ])
+                tester.getRect(finder),
+            ];
+
+        expect(toggle.hitTestable(), findsOneWidget);
+        final lightLayout = layout();
+        final offset = scroll().pixels;
+        final extent = scroll().maxScrollExtent;
+        for (final brightness in [Brightness.dark, Brightness.light]) {
+          await tester.tap(toggle);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 80));
+          expect(layout(), lightLayout);
+          await tester.pumpAndSettle();
+          expect(Theme.of(tester.element(profile)).brightness, brightness);
+          expect(tester.state(profile), same(state));
+          expect(scroll().pixels, offset);
+          expect(scroll().maxScrollExtent, extent);
+          expect(layout(), lightLayout);
+          scroll().jumpTo(extent);
+          await tester.pumpAndSettle();
+          expect(tester.getRect(signOut).bottom,
+              lessThan(tester.getRect(bar).top));
+          expect(signOut.hitTestable(), findsOneWidget);
+          scroll().jumpTo(offset);
+          await tester.pumpAndSettle();
+        }
+        expect(tester.takeException(), isNull);
+      });
+    });
+  }
+
   testWidgets('nested routes hide the bar and return to the selected tab',
       (tester) async {
     final fixture = _Fixture();

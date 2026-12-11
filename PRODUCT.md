@@ -26,7 +26,7 @@ Users either plan a route or start recording without a route or target. Recordin
 
 - All four activities have planning and recording entry points. Planning uses current GPS, target distance, and structured preferences. The current distance controls use kilometers (3–30 km, custom above 30 through 100 km in 0.5 km steps), even when imperial display units are selected.
 - Valhalla uses pedestrian costing for walking/jogging/running and bicycle costing for cycling. Candidates are validated and deduplicated, then filtered by a configurable distance tolerance (default ±0.5 km). Requests can return no suitable route. Preference switches are routing biases, not verified terrain, sidewalk, safety, shade, or scenery guarantees.
-- Maps use Flutter Map with OpenStreetMap tiles. Planned and recorded tracks are displayed; route-progress map matching, remaining distance, and finish-time estimation are unavailable. The map widget has no explicit attribution overlay.
+- Maps use Flutter Map with OpenStreetMap tiles and attribution. Planned route previews show endpoints, direction, and ordered sections. Live planned activities show matched progress and estimates for remaining distance and time. Bend guidance is inferred from route geometry.
 - Optional Groq assistance interprets notes, explains candidates/unavailable distances, and can order near-distance ties. Valhalla remains authoritative. Deterministic routing/ranking continues without Groq. Separate AI recommendation/insight endpoints exist, but are not a wired mobile coaching feature.
 - Free Recording Mode skips route generation and target distance. Foreground GPS recording supports pause/resume, active versus elapsed time, distance, and pace or cycling speed. Finish opens review; saving is explicit and can fail. There is no durable in-progress recovery or background tracking guarantee.
 - Guests save completed recordings in device SharedPreferences. Signed-in saves and history use the authenticated API/database. Guest records are not automatically imported or synchronized to an account; failed account saves have no offline queue.
@@ -41,7 +41,7 @@ Users either plan a route or start recording without a route or target. Recordin
 
 The product name is Karipa.
 
-Use Merino for light-mode pages and navigation, Warm Ivory for cards and forms, Pale Blue for the Home hero, and Venice Blue for primary actions, headings, and metrics. Keep Rock Blue details and Olive and Sage accents small. Dark mode uses Ink-derived surfaces and lighter blue foregrounds. The [Karipa design system](docs/karipa-design-system.md) specifies exact values, role mappings, contrast, and functional status colors.
+Use Merino for light-mode pages and navigation, Warm Ivory for supporting cards and forms, and Venice Blue for headings and metrics. The light Home hero is Venice Blue with a Pale Blue action and Venice Blue foreground. Dark mode uses Ink-derived surfaces and lighter blue foregrounds, with Rock Blue for actions and emphasis. Both themes use the same Home and Profile layouts, including the inset Home header divider and the open Profile groups on a continuous page surface. Keep Olive and Sage accents small. The [Karipa design system](docs/karipa-design-system.md) specifies exact values, role mappings, contrast, and functional status colors.
 
 ## Evidence on Hand
 

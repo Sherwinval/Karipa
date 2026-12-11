@@ -10,6 +10,8 @@ class NavigationMapControls extends StatelessWidget {
     required this.showRecenter,
     required this.overview,
     required this.compact,
+    required this.bottomInset,
+    required this.recenterIconOnly,
     required this.onCompass,
     required this.onOverview,
     required this.onRecenter,
@@ -20,6 +22,8 @@ class NavigationMapControls extends StatelessWidget {
   final bool showRecenter;
   final bool overview;
   final bool compact;
+  final double bottomInset;
+  final bool recenterIconOnly;
   final VoidCallback onCompass;
   final VoidCallback? onOverview;
   final VoidCallback onRecenter;
@@ -29,7 +33,7 @@ class NavigationMapControls extends StatelessWidget {
         children: [
           PositionedDirectional(
             end: 8,
-            bottom: 26,
+            bottom: bottomInset,
             child: Flex(
               direction: compact ? Axis.horizontal : Axis.vertical,
               spacing: 6,
@@ -51,18 +55,23 @@ class NavigationMapControls extends StatelessWidget {
           if (showRecenter)
             PositionedDirectional(
               start: 8,
-              bottom: 26,
-              child: ElevatedButton.icon(
-                onPressed: onRecenter,
-                icon: const Icon(Icons.navigation, color: Color(0xFF0D7377)),
-                label: const Text('Re-center'),
-                style: ElevatedButton.styleFrom(
-                  foregroundColor: const Color(0xFF203238),
-                  backgroundColor: Colors.white,
-                  shape: const StadiumBorder(),
-                  elevation: 3,
-                ),
-              ),
+              bottom: bottomInset,
+              child: recenterIconOnly
+                  ? _button(
+                      'Re-center', onRecenter, const Icon(Icons.navigation))
+                  : ElevatedButton.icon(
+                      onPressed: onRecenter,
+                      icon: const Icon(Icons.navigation,
+                          color: Color(0xFF0D7377)),
+                      label: const Text('Re-center'),
+                      style: ElevatedButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        foregroundColor: const Color(0xFF203238),
+                        backgroundColor: Colors.white,
+                        shape: const StadiumBorder(),
+                        elevation: 3,
+                      ),
+                    ),
             ),
         ],
       );

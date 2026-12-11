@@ -56,6 +56,33 @@ class HomeDashboard extends StatelessWidget {
         toolbarHeight: kToolbarHeight,
         titleSpacing: AppSpacing.pageMargin(MediaQuery.sizeOf(context).width),
         title: const KaripaLogo.toolbar(),
+        flexibleSpace: SafeArea(
+          top: false,
+          bottom: false,
+          child: LayoutBuilder(builder: (context, constraints) {
+            return Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: AppSpacing.pageMargin(constraints.maxWidth),
+                ),
+                child: ConstrainedBox(
+                  constraints:
+                      const BoxConstraints(maxWidth: AppSizes.contentMaxWidth),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 1,
+                    child: ColoredBox(
+                      color: scheme.brightness == Brightness.light
+                          ? KaripaLightSurfaces.homeHeaderDivider
+                          : scheme.outlineVariant,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
         actions: [
           Padding(
             padding: const EdgeInsetsDirectional.only(end: AppSpacing.sm),
@@ -170,9 +197,18 @@ class _HomeStart extends StatelessWidget {
     final theme = Theme.of(context);
     final type = theme.textTheme;
     final scheme = theme.colorScheme;
+    final light = theme.brightness == Brightness.light;
+    final supporting = light
+        ? KaripaLightSurfaces.homeHeroSupporting
+        : scheme.onSecondaryContainer;
+    final primaryAction = theme.filledButtonTheme.style;
+    final actionStyle = (light
+            ? _lightAction.merge(primaryAction)
+            : primaryAction ?? const ButtonStyle())
+        .copyWith(textStyle: WidgetStatePropertyAll(type.labelLarge));
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: scheme.primaryContainer,
+        color: light ? KaripaLightSurfaces.homeHero : scheme.primaryContainer,
         borderRadius: BorderRadius.circular(AppRadii.panel),
       ),
       child: Padding(
@@ -181,27 +217,31 @@ class _HomeStart extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text('Hello, $userName',
-                style: type.labelMedium
-                    ?.copyWith(color: scheme.onSecondaryContainer)),
+                style: type.labelMedium?.copyWith(color: supporting)),
             const SizedBox(height: AppSpacing.sm),
             Semantics(
               header: true,
               child: Text('Make your next move.',
-                  style: type.headlineMedium
-                      ?.copyWith(color: scheme.onPrimaryContainer)),
+                  style: type.headlineMedium?.copyWith(
+                      color: light
+                          ? KaripaLightSurfaces.homeHeroHeadline
+                          : scheme.onPrimaryContainer)),
             ),
             const SizedBox(height: AppSpacing.xs),
             Text('Walk, jog, run, or cycle.',
-                style: type.bodyMedium
-                    ?.copyWith(color: scheme.onSecondaryContainer)),
+                style: type.bodyMedium?.copyWith(color: supporting)),
             const SizedBox(height: AppSpacing.lg),
-            KaripaButton(
+            FilledButtonTheme(
+              data: FilledButtonThemeData(style: actionStyle),
+              child: KaripaButton(
                 label: 'Start activity',
                 icon: Icons.arrow_outward,
-                onPressed: onStart),
+                onPressed: onStart,
+              ),
+            ),
             const SizedBox(height: AppSpacing.sm),
             TextButton.icon(
-              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              style: light ? _lightShortcut : _shortcut,
               onPressed: () => Navigator.pushNamed(context, '/favorites'),
               icon: const Icon(Icons.favorite_border),
               label: const Text('Saved routes', textAlign: TextAlign.center),
@@ -211,6 +251,41 @@ class _HomeStart extends StatelessWidget {
       ),
     );
   }
+
+  static final _lightAction = FilledButton.styleFrom(
+    backgroundColor: KaripaLightSurfaces.homeHeroAction,
+    foregroundColor: KaripaLightSurfaces.homeHeroActionForeground,
+    disabledBackgroundColor: KaripaPalette.lightDisabled,
+    disabledForegroundColor: KaripaPalette.ink,
+    overlayColor: KaripaLightSurfaces.homeHeroActionForeground,
+  ).copyWith(
+    side: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.disabled)) {
+        return const BorderSide(color: KaripaPalette.lightOutline, width: 1.5);
+      }
+      if (states.contains(WidgetState.focused)) {
+        return const BorderSide(color: KaripaPalette.ink, width: 3);
+      }
+      return const BorderSide(
+          color: KaripaLightSurfaces.homeHeroAction, width: 1.5);
+    }),
+  );
+
+  static final _shortcut = TextButton.styleFrom(
+    minimumSize: const Size.square(AppSizes.touchTarget),
+  );
+
+  static final _lightShortcut = _shortcut
+      .merge(TextButton.styleFrom(
+        foregroundColor: KaripaLightSurfaces.homeHeroSupporting,
+        disabledForegroundColor: KaripaLightSurfaces.homeHeroSupporting,
+      ))
+      .copyWith(
+        side: WidgetStateProperty.resolveWith((states) => states
+                .contains(WidgetState.focused)
+            ? const BorderSide(color: KaripaLightSurfaces.homeHeroSupporting)
+            : BorderSide.none),
+      );
 }
 
 class _HomeStats extends StatelessWidget {
@@ -281,7 +356,12 @@ class _HomeStats extends StatelessWidget {
               );
             }),
             const SizedBox(height: AppSpacing.md),
-            Divider(height: 1, color: scheme.outlineVariant),
+            Divider(
+              height: 1,
+              color: theme.brightness == Brightness.light
+                  ? KaripaLightSurfaces.supportingBorder
+                  : scheme.outlineVariant,
+            ),
             ExpansionTile(
               minTileHeight: AppSizes.touchTarget,
               tilePadding: EdgeInsets.zero,

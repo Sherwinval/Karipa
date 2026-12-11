@@ -8,9 +8,11 @@ import '../services/unit_preferences.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/favorite_route_button.dart';
 import '../widgets/karipa_button.dart';
+import '../widgets/map/route_preview_geometry.dart';
 import '../widgets/route_map_widget.dart';
 import '../widgets/routes/route_comparison_banner.dart';
 import 'route_presentation.dart';
+import 'route_preview_screen.dart';
 
 class RouteDetailsScreen extends StatelessWidget {
   final PathRoute route;
@@ -74,22 +76,10 @@ class RouteDetailsScreen extends StatelessWidget {
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(AppRadii.panel),
                       child: route.coordinates.length >= 2
-                          ? Theme(
-                              data: theme.copyWith(
-                                floatingActionButtonTheme:
-                                    theme.floatingActionButtonTheme.copyWith(
-                                  smallSizeConstraints:
-                                      const BoxConstraints.tightFor(
-                                          width: AppSizes.touchTarget,
-                                          height: AppSizes.touchTarget),
-                                ),
-                              ),
-                              child: RouteMapWidget(
-                                routePoints: route.coordinates,
-                                currentLocation: userLatLng,
-                                interactive: true,
-                                initialZoom: 14.2,
-                              ),
+                          ? RouteMapWidget(
+                              routePoints: route.coordinates,
+                              currentLocation: userLatLng,
+                              initialZoom: 14.2,
                             )
                           : ColoredBox(
                               color: colors.surfaceContainer,
@@ -102,6 +92,25 @@ class RouteDetailsScreen extends StatelessWidget {
                             ),
                     ),
                   ),
+                  if (route.coordinates.length >= 2)
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, AppSizes.touchTarget),
+                        ),
+                        icon: const Icon(Icons.open_in_full),
+                        label: const Text('Preview route'),
+                        onPressed: () {
+                          Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => RoutePreviewScreen(
+                              geometry: RoutePreviewGeometry(route.coordinates),
+                              currentLocation: userLatLng,
+                            ),
+                          ));
+                        },
+                      ),
+                    ),
                   const SizedBox(height: AppSpacing.lg),
                   if (selected.isRecommended) ...[
                     const RouteRecommendationBadge(),

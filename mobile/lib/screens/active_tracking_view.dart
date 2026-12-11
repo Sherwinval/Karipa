@@ -43,41 +43,19 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
                       RepaintBoundary(
                         child: SizedBox(
                           height: mapHeight,
-                          child: Stack(fit: StackFit.expand, children: [
-                            RouteMapWidget(
-                              routePoints:
-                                  widget.route?.coordinates ?? const [],
-                              trackedPoints: _trackedLatLngs,
-                              currentLocation: _hasStarted
-                                  ? _navigationFix?.toLatLng()
-                                  : _currentPosition,
-                              interactive: true,
-                              initialZoom: 15.5,
-                              navigating: _hasStarted,
-                              navigationHeading: _heading.heading,
-                              navigationAccuracy: _navigationFix?.accuracy,
-                              progress: _progress,
-                            ),
-                            PositionedDirectional(
-                                start: AppSpacing.md,
-                                end: AppSizes.touchTarget + AppSpacing.xl,
-                                bottom: AppSpacing.sm,
-                                child: IgnorePointer(
-                                    child: Align(
-                                        alignment:
-                                            AlignmentDirectional.bottomStart,
-                                        child: ColoredBox(
-                                            color: scheme.surface,
-                                            child: Padding(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                        horizontal:
-                                                            AppSpacing.xs),
-                                                child: Text(
-                                                    '© OpenStreetMap contributors',
-                                                    style: theme.textTheme
-                                                        .labelSmall)))))),
-                          ]),
+                          child: RouteMapWidget(
+                            routePoints: widget.route?.coordinates ?? const [],
+                            trackedPoints: _trackedLatLngs,
+                            currentLocation: _hasStarted
+                                ? _navigationFix?.toLatLng()
+                                : _currentPosition,
+                            interactive: true,
+                            initialZoom: 15.5,
+                            navigating: _hasStarted,
+                            navigationHeading: _heading.heading,
+                            navigationAccuracy: _navigationFix?.accuracy,
+                            progress: _progress,
+                          ),
                         ),
                       ),
                       Padding(

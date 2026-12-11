@@ -15,8 +15,10 @@ import 'package:karipa/screens/ready_to_start_screen.dart';
 import 'package:karipa/screens/recommended_routes_screen.dart';
 import 'package:karipa/screens/route_details_screen.dart';
 import 'package:karipa/screens/route_presentation.dart';
+import 'package:karipa/services/route_progress_tracker.dart';
 import 'package:karipa/services/unit_preferences.dart';
 import 'package:karipa/theme/app_theme.dart';
+import 'package:karipa/widgets/map/live_navigation_map.dart';
 import 'package:karipa/widgets/route_map_widget.dart';
 import 'package:karipa/widgets/routes/route_comparison_banner.dart';
 import 'package:latlong2/latlong.dart';
@@ -493,6 +495,123 @@ void main() {
     units.dispose();
   });
 
+  for (final (width, height, brightness) in [
+    (320.0, 690.0, Brightness.light),
+    (320.0, 690.0, Brightness.dark),
+    (390.0, 844.0, Brightness.light),
+    (390.0, 844.0, Brightness.dark),
+  ]) {
+    testWidgets('planned route preview flow at $width in ${brightness.name}',
+        (tester) async {
+      final route = _route({
+        'name': 'Crossing route',
+        'features': {'isLoop': true},
+        'geometry': {
+          'type': 'LineString',
+          'coordinates': [
+            [120.978, 14.598],
+            [120.982, 14.602],
+            [120.978, 14.602],
+            [120.982, 14.598],
+            [120.978, 14.598],
+          ],
+        },
+      });
+      final tile = base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AAAAAAAABQABZHiVOAAAAABJRU5ErkJggg==');
+      final suffix = '${width.toInt()}-${brightness.name}';
+      final fix = _currentLocation.toJson()
+        ..['latitude'] = route.coordinates.first.latitude
+        ..['longitude'] = route.coordinates.first.longitude;
+      await http.runWithClient(() async {
+        final visited = await _pumpRoutes(
+          tester,
+          routes: [route],
+          size: Size(width, height),
+          brightness: brightness,
+          location: Position.fromMap(fix),
+        );
+        await tester.scrollUntilVisible(find.text('View route'), 44);
+        expect(find.byType(RouteMapWidget), findsOneWidget);
+        await tester.ensureVisible(find.byType(RouteMapWidget));
+        await tester.pumpAndSettle();
+        await _capture(tester, 'directional-recommendation-$suffix');
+        await _tap(tester, find.text('View route'));
+        expect(find.text('Start / Finish'), findsOneWidget);
+        expect(find.text('You are here'), findsOneWidget);
+        await _capture(tester, 'directional-details-$suffix');
+        await _tap(tester, find.text('Preview route'));
+        expect(find.text('Full route'), findsOneWidget);
+        expect(find.text('Start / Finish'), findsOneWidget);
+        expect(visited.map((settings) => settings.name), ['/route_details']);
+        await _capture(tester, 'directional-overview-$suffix');
+        await _tap(tester, find.byTooltip('Next section'));
+        expect(find.textContaining('Section 1 of'), findsOneWidget);
+        await _capture(tester, 'directional-section-$suffix');
+        await tester.tap(find.byType(CloseButton));
+        await tester.pumpAndSettle();
+        await _tap(tester, find.text('Select Route & Prepare'));
+        expect(find.text('Ready to Start'), findsOneWidget);
+        expect(visited.last.name, '/ready_to_start');
+        expect(
+            tester
+                .widget<RouteMapWidget>(find.byType(RouteMapWidget))
+                .routePoints,
+            same(route.coordinates));
+        await tester.ensureVisible(find.byType(RouteMapWidget));
+        await tester.pumpAndSettle();
+        await _capture(tester, 'directional-ready-$suffix');
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        if (const bool.fromEnvironment('ROUTE_UI_CAPTURE')) {
+          const fix = LatLng(14.5995, 120.9795);
+          final progress = RouteProgressTracker(route.coordinates)..update(fix);
+          await tester.pumpWidget(MaterialApp(
+            theme: AppTheme.buildTheme(
+                brightness: brightness, useGoogleFonts: false),
+            home: Scaffold(
+              body: Center(
+                child: RepaintBoundary(
+                  key: _captureKey,
+                  child: SizedBox(
+                    height: 272,
+                    width: width,
+                    child: LiveNavigationMap(
+                      route: route.coordinates,
+                      track: const [],
+                      location: fix,
+                      heading: 45,
+                      accuracy: 8,
+                      progress: progress,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ));
+          await tester.pumpAndSettle();
+          await _capture(tester, 'directional-live-$suffix');
+          await tester.pumpWidget(const SizedBox.shrink());
+        }
+      },
+          () => MockClient((request) async {
+                var bytes = tile;
+                if (const bool.fromEnvironment('ROUTE_UI_CAPTURE')) {
+                  final key = request.url.pathSegments.join('-');
+                  final local = File('build/route-preview-tile-$key');
+                  if (local.existsSync()) {
+                    bytes = local.readAsBytesSync();
+                  }
+                }
+                return http.Response.bytes(bytes, 200, headers: {
+                  'content-type': 'image/png',
+                  'cache-control': 'max-age=3600'
+                });
+              }));
+    });
+  }
+
   testWidgets(
       'map geometry, gestures, controller and recenter survive disclosure and scrolling',
       (tester) async {
@@ -552,6 +671,13 @@ void main() {
 
 Future<void> _capture(WidgetTester tester, String name) async {
   if (!const bool.fromEnvironment('ROUTE_UI_CAPTURE')) return;
+  if (name.startsWith('directional-')) {
+    for (var frame = 0; frame < 3; frame++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 150)));
+      await tester.pumpAndSettle();
+    }
+  }
   await tester.runAsync(() async {
     final render = _captureKey.currentContext!.findRenderObject()!
         as RenderRepaintBoundary;
@@ -606,6 +732,7 @@ Future<List<RouteSettings>> _pumpRoutes(
   String activity = 'running',
   double targetDistanceKm = 4.0,
   bool imperial = false,
+  Position? location,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -635,7 +762,7 @@ Future<List<RouteSettings>> _pumpRoutes(
               routes: routes,
               activity: activity,
               targetDistanceKm: targetDistanceKm,
-              currentLocation: _currentLocation,
+              currentLocation: location ?? _currentLocation,
             ),
       },
       onGenerateRoute: (settings) {

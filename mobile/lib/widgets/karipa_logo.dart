@@ -57,7 +57,6 @@ class KaripaLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     return Semantics(
       label: 'Karipa',
       image: true,
@@ -69,9 +68,6 @@ class KaripaLogo extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: _artworkBacking,
                     borderRadius: BorderRadius.circular(AppRadii.control),
-                    border: scheme.brightness == Brightness.dark
-                        ? Border.all(color: scheme.outlineVariant)
-                        : null,
                   ),
                   child: Padding(
                     padding:

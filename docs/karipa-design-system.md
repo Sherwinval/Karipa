@@ -12,7 +12,7 @@ The approved frontend palette applies across the Flutter app. Karipa represents 
 | `veniceBlue` | `#16587B` | Primary actions, headings, key metrics, links, control outlines, and planned routes. |
 | `softOlive` | `#ADBA5E` | Reserved for small, nonessential supporting details. |
 | `sageGreen` | `#869A69` | Low-opacity undertone in decorative dividers. |
-| `paleBlue` | `#DCEAF1` | Home hero, occasional feature panels, and light-mode selected surfaces. |
+| `paleBlue` | `#DCEAF1` | Light Home hero action, occasional feature panels, and selected surfaces. |
 | `ink` | `#203238` | Body text, foregrounds on Rock Blue and Soft Olive, and contrast edges. Also the dark-mode card surface. |
 
 Define color values in [`design_tokens.dart`](../mobile/lib/theme/design_tokens.dart) and map them through [`AppTheme`](../mobile/lib/theme/app_theme.dart). Use Material component themes and semantic roles in screens and widgets. `KaripaColors` supplies feedback and disabled roles that complement `ColorScheme`. Keep most light-mode surfaces Merino or Warm Ivory. Use blue for primary actions and selection, with green reserved for supporting details. Use flat fills and subtle separators for ordinary content. The shared bottom navigation uses the bounded glass treatment below. The opaque colors baked into the supplied logo artwork are part of the asset. The pinned Home header fits both complete images inside one rounded dark backing. The web manifest uses Merino for the pre-Flutter background and browser theme metadata.
@@ -37,6 +37,14 @@ Define color values in [`design_tokens.dart`](../mobile/lib/theme/design_tokens.
 | Snackbars | `inverseSurface` / `onInverseSurface` | Ink / Merino | Merino / Ink |
 
 The profile theme toggle uses the existing theme service. Standard secondary actions use a neutral surface with primary-colored text and outlines. Activity and recording-mode cards, segmented controls, chips, and enabled switches share the blue selected pair. Use checks, icon shapes, position, or selected semantics to reinforce the color.
+
+### Home and Profile across themes
+
+Use the same Home and Profile layouts, spacing, and controls in both themes. Place a one-logical-pixel divider inside the bottom edge of the Home header and align its ends with the content. Use Venice Blue at 22% opacity over Merino in light mode and `outlineVariant` over the Ink-derived page in dark mode. Keep the same rounded backing around the logo artwork in both themes.
+
+The light Home hero uses Venice Blue with a Merino headline and Pale Blue supporting copy. The full-width Start activity action is Pale Blue with a Venice Blue label and arrow. Saved routes uses a light foreground on the hero. Warm Ivory progress and recent-activity rows use subdued neutral separators. The dark hero uses `primaryContainer`, light text, a Rock Blue Start activity action with an Ink foreground, and a Rock Blue Saved routes shortcut and metric emphasis.
+
+Place the Profile avatar beside the name, sign-in status, and edit action. Space identity, measurements, preferences, and account groups with subtle content-width dividers on the continuous page surface. Place measurement and unit disclosures directly on that surface. The units control uses `tertiaryContainer` and `onTertiaryContainer` for its selected segment, with the page `surface` behind its unselected segment. Use the shared glass navigation and its measured scroll clearance in both themes.
 
 ### Functional colors
 
@@ -128,6 +136,14 @@ The theme also styles Filled/Elevated/Outlined/Text/Icon buttons, AppBar, Card, 
 
 ## Maps
 
-`MapPolylineStyle` uses an opaque Venice Blue planned route with Merino casing and a Rock Blue recorded track with Ink casing in both themes. The start marker uses Rock Blue with an Ink ring and origin symbol. The finish marker uses Venice Blue with a Merino ring and flag. Current position uses Merino with a Venice Blue ring and location symbol. The recenter control and empty tile background inherit neutral theme surfaces. Preserve geographic tiles, attribution where provided, map geometry, camera and controller behavior, and GPS ownership.
+`MapPolylineStyle` uses a Venice Blue planned route with Merino casing in both themes. Recommendation cards use a 3.5-pixel core and sparse direction arrows. Detailed maps use a 4.8-pixel core and show more arrows as space allows. A selected preview section uses a 5.6-pixel core over a subdued neutral overview. Live tracking uses the same planned line for upcoming geometry, a neutral line for completed matched geometry, and Rock Blue with Ink casing for a free-recorded track. The live GPS puck keeps its own treatment.
+
+Use an origin symbol for Start, a flag for Finish, and one checkered flag for Start / Finish when the endpoints are within 5 meters by geographic distance and the path traveled exceeds 10 meters. The combined marker is anchored at the original start. Both coordinates remain in the rendered geometry, and a distinct finish keeps its own anchor dot. Open routes show both endpoint markers. Recommendation cards use compact symbols with semantic labels, and detailed maps use explicit text. The separate “You are here” callout uses the location symbol. Lay out callouts in screen space and use leader lines where they move away from the coordinates. Keep labels inside the map and clear of attribution and the 48-pixel recenter control.
+
+Arrows follow the order of the original points using projected screen spacing of approximately 92 pixels in cards and 76 pixels on detail maps. The departure cue and arrows approaching or leaving apparent crossings take priority. Where opposing paths share screen space, the overview can retain the departure cue, and an individual section reveals its own direction. Planned polylines use the supplied vertices without render simplification. Preserve attribution and the existing tile source.
+
+Route Details opens a larger map with full overview, previous and next section controls, a position indicator, and a close action. The viewer frames each selected section once and lets people pan or zoom within that selection. A number can mark the selected section’s entry when it has space clear of the endpoints and controls. Sections use cumulative distance in coordinate order, so repeated geographic coordinates remain separate route occurrences. Section boundaries go between apparent crossing visits, between near-coincident runs of geometry within about 3 meters, and at reversals. Longer ranges are divided around bends or by distance, with cuts kept clear of crossings when room allows. A boundary inside a segment lies on the original projected line. Sections are visual inspection aids. Live bend estimates come from route geometry, and verified street instructions would require provider maneuver data aligned to the returned geometry.
+
+Provider integration for verified guidance needs maneuver positions or distance ranges tied to the final ordered `LineString` after leg merging and trimming. Routing topology distinguishes street junctions from grade-separated crossings.
 
 Compare both tracks over roads, parks, water, tile labels, and overlap on a supported device. Contrast between a line and its casing can be measured independently of the varying tile background.

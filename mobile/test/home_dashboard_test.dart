@@ -14,6 +14,7 @@ import 'package:karipa/theme/app_theme.dart';
 import 'package:karipa/theme/design_tokens.dart';
 import 'package:karipa/widgets/home_dashboard.dart';
 import 'package:karipa/widgets/karipa_feedback.dart';
+import 'package:karipa/widgets/karipa_logo.dart';
 
 // Test-only data. Production Home continues to fetch through ApiService.
 final records = [
@@ -132,6 +133,90 @@ void resetView(WidgetTester tester) {
 }
 
 void main() {
+  for (final (width, leftInset, rightInset) in [
+    (320.0, 0.0, 0.0),
+    (390.0, 12.0, 8.0),
+    (820.0, 20.0, 28.0),
+  ]) {
+    testWidgets('Home header and hero align across themes at $width',
+        (tester) async {
+      resetView(tester);
+      tester.view.padding =
+          FakeViewPadding(top: 24, left: leftInset, right: rightInset);
+      addTearDown(tester.view.resetPadding);
+      Future<List<Rect>> layout(Brightness brightness) async {
+        await mountHome(tester,
+            width: width, guest: true, brightness: brightness);
+        await tester.pumpAndSettle();
+
+        final header = find.byType(AppBar);
+        final scheme = Theme.of(tester.element(header)).colorScheme;
+        final light = brightness == Brightness.light;
+        final divider = find.descendant(
+          of: header,
+          matching: find.byWidgetPredicate((widget) =>
+              widget is ColoredBox &&
+              widget.color ==
+                  (light
+                      ? KaripaLightSurfaces.homeHeaderDivider
+                      : scheme.outlineVariant)),
+        );
+        final hero = find
+            .ancestor(
+              of: find.text('Start activity'),
+              matching: find.byWidgetPredicate((widget) =>
+                  widget is DecoratedBox &&
+                  widget.decoration is BoxDecoration &&
+                  (widget.decoration as BoxDecoration).color ==
+                      (light
+                          ? KaripaLightSurfaces.homeHero
+                          : scheme.primaryContainer)),
+            )
+            .first;
+        final line = tester.getRect(divider);
+        final headerRect = tester.getRect(header);
+        final heroRect = tester.getRect(hero);
+        expect(
+            tester.widget<AppBar>(header).preferredSize.height, kToolbarHeight);
+        expect(line.height, 1);
+        expect(line.bottom, closeTo(headerRect.bottom, 0.01));
+        expect(line.left, closeTo(heroRect.left, 0.01));
+        expect(line.right, closeTo(heroRect.right, 0.01));
+        expect(heroRect.top - headerRect.bottom, closeTo(AppSpacing.lg, 0.01));
+        expect(tester.getSize(find.byTooltip('Open profile')).shortestSide,
+            greaterThanOrEqualTo(AppSizes.touchTarget));
+        final logoBacking = find.descendant(
+          of: find.byType(KaripaLogo),
+          matching: find.byType(DecoratedBox),
+        );
+        expect(
+            (tester.widget<DecoratedBox>(logoBacking).decoration
+                    as BoxDecoration)
+                .border,
+            isNull);
+        return [
+          line,
+          headerRect,
+          heroRect,
+          for (final finder in [
+            logoBacking,
+            find.byTooltip('Open profile'),
+            find.text('Make your next move.'),
+            find.widgetWithText(FilledButton, 'Start activity'),
+            find.widgetWithText(TextButton, 'Saved routes'),
+            find.text('Your progress'),
+            find.text('Distance'),
+            find.text('Recent activities'),
+          ])
+            tester.getRect(finder),
+        ];
+      }
+
+      final light = await layout(Brightness.light);
+      expect(await layout(Brightness.dark), light);
+    });
+  }
+
   for (final brightness in Brightness.values) {
     testWidgets(
         'Saved routes is a quiet shortcut inside Start activity ($brightness)',
@@ -151,7 +236,7 @@ void main() {
                   widget.decoration is BoxDecoration &&
                   (widget.decoration as BoxDecoration).color ==
                       (brightness == Brightness.light
-                          ? KaripaPalette.paleBlue
+                          ? KaripaPalette.veniceBlue
                           : KaripaPalette.darkFeature)))
           .first;
       expect(find.descendant(of: panel, matching: shortcut), findsOneWidget);
@@ -163,11 +248,42 @@ void main() {
           lessThan(tester.getRect(find.text('Your progress')).top));
       expect(tester.getRect(find.text('Your progress')).top,
           lessThan(tester.getRect(find.text('Recent activities')).top));
+      final shortcutStyle = tester.widget<TextButton>(shortcut).style!;
+      final shortcutForeground = shortcutStyle.foregroundColor?.resolve({}) ??
+          theme.textButtonTheme.style?.foregroundColor?.resolve({});
       expect(
-          theme.textButtonTheme.style?.foregroundColor?.resolve({}),
+          shortcutForeground,
           brightness == Brightness.light
-              ? KaripaPalette.veniceBlue
+              ? KaripaPalette.paleBlue
               : KaripaPalette.rockBlue);
+      final start = find.widgetWithText(FilledButton, 'Start activity');
+      final startStyle = FilledButtonTheme.of(tester.element(start)).style!;
+      if (brightness == Brightness.light) {
+        expect(startStyle.backgroundColor!.resolve({}), KaripaPalette.paleBlue);
+        expect(
+            startStyle.foregroundColor!.resolve({}), KaripaPalette.veniceBlue);
+        expect(tester.getSize(start).height,
+            greaterThanOrEqualTo(AppSizes.buttonHeight));
+        expect(startStyle.side!.resolve({WidgetState.focused})!.width, 3);
+        for (final state in [
+          WidgetState.hovered,
+          WidgetState.focused,
+          WidgetState.pressed,
+          WidgetState.disabled,
+        ]) {
+          final layer = startStyle.overlayColor!.resolve({state});
+          if (state != WidgetState.disabled) expect(layer, isNotNull);
+          final fill = Color.alphaBlend(layer ?? Colors.transparent,
+              startStyle.backgroundColor!.resolve({state})!);
+          final text = startStyle.foregroundColor!.resolve({state})!;
+          final ratio = (fill.computeLuminance() + 0.05) /
+              (text.computeLuminance() + 0.05);
+          expect(ratio, greaterThanOrEqualTo(4.5), reason: state.name);
+        }
+      } else {
+        expect(startStyle.backgroundColor!.resolve({}), KaripaPalette.rockBlue);
+        expect(startStyle.foregroundColor!.resolve({}), KaripaPalette.ink);
+      }
       await tester.tap(shortcut);
       await tester.pumpAndSettle();
       expect(observer.pushes.last.name, '/favorites');
@@ -376,22 +492,25 @@ void main() {
     }, () => MockClient((request) async => http.Response('{}', 500)));
   });
 
-  testWidgets('Home controls have labelled 48px targets and readable contrast',
-      (tester) async {
-    resetView(tester);
-    final semantics = tester.ensureSemantics();
-    try {
-      await mountHome(tester, guest: true);
-      await tester.pumpAndSettle();
-      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-      await expectLater(tester, meetsGuideline(textContrastGuideline));
-      expect(tester.getSize(find.byTooltip('Open profile')).shortestSide,
-          greaterThanOrEqualTo(AppSizes.touchTarget));
-    } finally {
-      semantics.dispose();
-    }
-  });
+  for (final brightness in Brightness.values) {
+    testWidgets(
+        'Home controls have labelled 48px targets and readable contrast ($brightness)',
+        (tester) async {
+      resetView(tester);
+      final semantics = tester.ensureSemantics();
+      try {
+        await mountHome(tester, guest: true, brightness: brightness);
+        await tester.pumpAndSettle();
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        expect(tester.getSize(find.byTooltip('Open profile')).shortestSide,
+            greaterThanOrEqualTo(AppSizes.touchTarget));
+      } finally {
+        semantics.dispose();
+      }
+    });
+  }
 
   testWidgets('large imperial totals, calorie disclosure and bottom inset fit',
       (tester) async {
