@@ -6,7 +6,8 @@ import 'package:http/testing.dart';
 import 'package:karipa/config/api_config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const discoveryEndpoint = String.fromEnvironment('API_DISCOVERY_URL');
+const discoveryEndpoint = String.fromEnvironment('API_DISCOVERY_URL',
+    defaultValue: ApiConfig.defaultDiscoveryUrl);
 String get cachedBaseUrlKey =>
     'discoveredApiBaseUrl:${Uri.encodeComponent(discoveryEndpoint)}';
 
@@ -43,6 +44,9 @@ void main() {
         expect(cachedResponse.statusCode, 200);
       },
       () => MockClient((request) async {
+        if (request.url.path == '/api/health') {
+          return http.Response('{"success":true}', 200);
+        }
         discoveryRequests++;
         expect(request.url.toString(), discoveryEndpoint);
         return http.Response(
@@ -92,6 +96,9 @@ void main() {
         expect(response.statusCode, 200);
       },
       () => MockClient((request) async {
+        if (request.url.path == '/api/health') {
+          return http.Response('{"success":true}', 200);
+        }
         discoveryRequests++;
         expect(request.url.toString(), discoveryEndpoint);
         return http.Response(
@@ -140,13 +147,17 @@ void main() {
         );
         expect(response.statusCode, 200);
       },
-      () => MockClient((request) async => http.Response(
+      () => MockClient((request) async {
+        if (request.url.path == '/api/health') {
+          return http.Response('{"success":true}', 200);
+        }
+        return http.Response(
             jsonEncode({
               'success': true,
               'url': 'https://restarted-tunnel.trycloudflare.com',
             }),
-            200,
-          )),
+            200);
+      }),
     );
 
     expect(apiHosts, [
@@ -181,5 +192,50 @@ void main() {
     );
 
     expect(apiRequests, isEmpty);
+  });
+  test(
+      'rejects an unreachable persisted tunnel before sending application data',
+      skip: discoveryEndpoint.isEmpty ? 'Requires discovery define' : false,
+      () async {
+    SharedPreferences.setMockInitialValues({
+      cachedBaseUrlKey: 'https://dead.trycloudflare.com/api',
+    });
+    final hosts = <String>[];
+    await http.runWithClient(() async {
+      await ApiConfig.send('/routes/generate', (uri) async {
+        hosts.add(uri.host);
+        return http.Response('{}', 200);
+      });
+    },
+        () => MockClient((request) async {
+              if (request.url.path == '/api/health') {
+                throw http.ClientException('DNS ENOTFOUND');
+              }
+              return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'url': 'https://fresh.trycloudflare.com',
+                  }),
+                  200);
+            }));
+    expect(hosts, ['fresh.trycloudflare.com']);
+  });
+  test('uses a healthy local backend when discovery is unavailable',
+      skip: discoveryEndpoint.isEmpty ? 'Requires discovery define' : false,
+      () async {
+    Uri? destination;
+    await http.runWithClient(() async {
+      await ApiConfig.send('/routes/generate', (uri) async {
+        destination = uri;
+        return http.Response('{}', 200);
+      });
+    },
+        () => MockClient((request) async {
+              if (request.url.path == '/api/health') {
+                return http.Response('{"success":true}', 200);
+              }
+              return http.Response('Discovery unavailable', 503);
+            }));
+    expect(destination.toString(), '${ApiConfig.baseUrl}/routes/generate');
   });
 }

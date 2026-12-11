@@ -54,7 +54,6 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: KaripaPalette.navy,
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) => SingleChildScrollView(
@@ -77,15 +76,12 @@ class _SplashScreenState extends State<SplashScreen>
                       Text(
                         'Smart Route Generation & Tracking',
                         textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: KaripaPalette.white,
-                            ),
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                       const SizedBox(height: AppSpacing.xxl),
                       const SizedBox.square(
                         dimension: 24,
                         child: CircularProgressIndicator(
-                          color: KaripaPalette.orange,
                           strokeWidth: 2.5,
                           semanticsLabel: 'Loading Karipa',
                         ),

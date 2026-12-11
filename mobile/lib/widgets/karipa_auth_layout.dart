@@ -10,7 +10,7 @@ class KaripaAuthLayout extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final scheme = Theme.of(context).colorScheme;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.xl),
@@ -23,7 +23,7 @@ class KaripaAuthLayout extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   decoration: BoxDecoration(
-                    color: KaripaPalette.navy,
+                    color: scheme.surfaceContainerLow,
                     borderRadius: BorderRadius.circular(AppRadii.card),
                   ),
                   child: const Center(
@@ -32,14 +32,7 @@ class KaripaAuthLayout extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xxl),
-                Theme(
-                  data: theme.copyWith(
-                    inputDecorationTheme: theme.inputDecorationTheme.copyWith(
-                      fillColor: theme.colorScheme.surfaceContainer,
-                    ),
-                  ),
-                  child: child,
-                ),
+                child,
               ],
             ),
           ),

@@ -20,53 +20,116 @@ class ActivitySelectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final fill = selected ? scheme.primary : scheme.surfaceContainerLow;
-    final ink = selected ? scheme.onPrimary : scheme.onSurface;
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(AppRadii.panel),
-      side: BorderSide(color: scheme.outline, width: selected ? 2 : 1),
-    );
     return Semantics(
       button: true,
       selected: selected,
       enabled: onTap != null,
-      child: Material(
-        color: fill,
-        shape: shape,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          customBorder: shape,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-                minHeight: AppSizes.buttonHeight,
-                minWidth: AppSizes.touchTarget),
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(children: [
-                    Icon(icon, color: ink),
-                    const Spacer(),
-                    if (selected) Icon(Icons.check_circle, color: ink),
-                  ]),
-                  const SizedBox(height: AppSpacing.md),
-                  Text(label,
-                      style: theme.textTheme.titleMedium?.copyWith(color: ink)),
-                  if (description != null) ...[
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(description!,
-                        style: theme.textTheme.bodySmall?.copyWith(color: ink)),
-                  ],
+      child: ActivitySelectionSurface(
+        selected: selected,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+              minHeight: 108, minWidth: AppSizes.touchTarget),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  _ActivityIcon(icon: icon),
+                  const Spacer(),
+                  ActivitySelectionIndicator(selected: selected),
+                ]),
+                const SizedBox(height: AppSpacing.sm),
+                Text(label,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight:
+                            selected ? FontWeight.w800 : FontWeight.w600)),
+                if (description != null) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(description!, style: theme.textTheme.bodySmall),
                 ],
-              ),
+              ],
             ),
           ),
         ),
       ),
     );
+  }
+}
+
+class _ActivityIcon extends StatelessWidget {
+  const _ActivityIcon({required this.icon});
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: 40,
+      height: 40,
+      decoration:
+          BoxDecoration(color: scheme.secondary, shape: BoxShape.circle),
+      child: Icon(icon, size: 30, color: scheme.onSecondary),
+    );
+  }
+}
+
+/// Shared selected treatment for the activity and recording-mode controls.
+class ActivitySelectionSurface extends StatelessWidget {
+  const ActivitySelectionSurface(
+      {super.key,
+      required this.selected,
+      required this.onTap,
+      required this.child});
+  final bool selected;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(AppRadii.panel);
+    return AnimatedContainer(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      decoration: BoxDecoration(
+          color: scheme.surfaceContainerLow,
+          borderRadius: radius,
+          border: Border.all(
+              width: 1.5,
+              color: selected ? scheme.primary : scheme.outlineVariant)),
+      child: Material(
+          type: MaterialType.transparency,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(onTap: onTap, borderRadius: radius, child: child)),
+    );
+  }
+}
+
+class ActivitySelectionIndicator extends StatelessWidget {
+  const ActivitySelectionIndicator({super.key, required this.selected});
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ExcludeSemantics(
+        child: Container(
+            width: 22,
+            height: 22,
+            decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: selected ? scheme.tertiaryContainer : null,
+                border: Border.all(
+                    color: selected
+                        ? scheme.onTertiaryContainer
+                        : scheme.outline)),
+            child: selected
+                ? Icon(Icons.check, size: 16, color: scheme.onTertiaryContainer)
+                : null));
   }
 }

@@ -5,9 +5,11 @@ import { prisma } from './lib/prisma.js';
 import { activityRouter } from './routes/activities.js';
 import { authRouter } from './routes/auth.js';
 import { aiRouter } from './routes/ai.js';
+import { validateRoutingConfig } from './config/routing.js';
 import { routeRouter } from './routes/routes.js';
 
 dotenv.config({ path: ['.env', '../.env'] });
+validateRoutingConfig();
 
 const app = express();
 const port = Number(process.env.PORT || 3000);

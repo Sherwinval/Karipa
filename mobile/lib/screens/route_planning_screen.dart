@@ -6,6 +6,11 @@ import 'package:flutter/services.dart';
 import '../theme/design_tokens.dart';
 import '../services/location_service.dart';
 import '../services/api_service.dart';
+import '../utils/planning_duration.dart';
+
+part 'route_planning_view.dart';
+part 'route_planning_distance.dart';
+part 'route_planning_slider.dart';
 
 class RoutePlanningScreen extends StatefulWidget {
   final String activity;
@@ -22,8 +27,8 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
   static const _maximumCustomDistanceKm = 100.0;
   static const _targetDistanceStepKm = 0.5;
   static const _distanceSnapThresholdKm = 0.5;
-  static const _sliderTrackHeight = 6.0;
-  static const _sliderThumbRadius = 10.0;
+  static const _sliderTrackHeight = 12.0;
+  static const _sliderThumbRadius = 12.0;
   static const _sliderOverlayRadius = 24.0;
   static const _distancePresetsKm = <double>[
     3,
@@ -42,6 +47,52 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
   double? _emphasizedPresetKm;
   double? _customTargetDistanceKm;
   String? _customDistanceError;
+  bool _showCustomDistance = false;
+
+  List<({String label, double km})> get _quickPresets =>
+      switch (widget.activity.toLowerCase()) {
+        'walking' => [
+            (label: '3 km', km: 3),
+            (label: '5 km', km: 5),
+            (label: '10 km', km: 10)
+          ],
+        'cycling' => [
+            (label: '10 km', km: 10),
+            (label: '20 km', km: 20),
+            (label: '30 km', km: 30),
+            (label: '50 km', km: 50)
+          ],
+        _ => [
+            (label: '5K', km: 5),
+            (label: '10K', km: 10),
+            (label: 'Half 21K', km: 21),
+            (label: '~42.5K', km: 42.5)
+          ],
+      };
+
+  void _selectPreset(double km) {
+    if (_isGenerating) return;
+    FocusScope.of(context).unfocus();
+    if (km > _maximumTargetDistanceKm) {
+      _customDistanceController.text = km.toStringAsFixed(1);
+      _handleCustomDistanceChanged(_customDistanceController.text);
+      setState(() => _showCustomDistance = true);
+    } else {
+      _customDistanceController.clear();
+      setState(() {
+        _customTargetDistanceKm = null;
+        _customDistanceError = null;
+        _targetDistanceKm = km;
+      });
+    }
+  }
+
+  void _returnToSlider() {
+    FocusScope.of(context).unfocus();
+    _customDistanceController.clear();
+    _handleCustomDistanceChanged('');
+    setState(() => _showCustomDistance = false);
+  }
 
   bool _avoidMajorRoads = true;
   bool _preferSidewalks = true;
@@ -50,6 +101,7 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
 
   bool _isGenerating = false;
   String? _errorMessage;
+  final _errorKey = GlobalKey();
 
   bool get _hasCustomDistanceInput =>
       _customDistanceController.text.trim().isNotEmpty;
@@ -136,7 +188,10 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
   }
 
   Future<void> _handleGenerateRoutes() async {
+    if (_isGenerating || _hasInvalidCustomDistance) return;
+    FocusScope.of(context).unfocus();
     final distance = _customTargetDistanceKm ?? _targetDistanceKm;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
     setState(() {
       _isGenerating = true;
@@ -180,7 +235,6 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
       );
 
       if (!mounted) return;
-      setState(() => _isGenerating = false);
 
       if (routes.isEmpty) {
         throw Exception(
@@ -200,578 +254,41 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _isGenerating = false;
         _errorMessage = e.toString().replaceAll('Exception:', '').trim();
       });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_errorMessage!),
+        action:
+            SnackBarAction(label: 'Retry', onPressed: _handleGenerateRoutes),
+      ));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final errorContext = _errorKey.currentContext;
+        if (!mounted || errorContext == null) return;
+        Scrollable.ensureVisible(errorContext,
+            alignment: 1,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 160));
+      });
+    } finally {
+      if (mounted) setState(() => _isGenerating = false);
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final hasCustomDistanceInput = _hasCustomDistanceInput;
-    final hasInvalidCustomDistance = _hasInvalidCustomDistance;
-    final selectedDistanceKm = _customTargetDistanceKm ?? _targetDistanceKm;
-    final distanceDisplayText = hasInvalidCustomDistance
-        ? 'Fix custom distance'
-        : '${selectedDistanceKm.toStringAsFixed(1)} km';
-    return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      appBar: AppBar(
-        title: Text(
-          'Plan ${widget.activity.toUpperCase()}',
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Target Distance Card
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: _panelDecoration(context),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.straighten,
-                            color: Theme.of(context).colorScheme.onSurface,
-                            size: 22),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'Target Distance (km)',
-                            style: TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.bold,
-                                color: colorScheme.onSurface),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Semantics(
-                      label: 'Selected distance',
-                      value: hasInvalidCustomDistance
-                          ? 'Custom distance is invalid. Correct it or clear the field to use the standard slider.'
-                          : '${selectedDistanceKm.toStringAsFixed(1)} kilometers${_customTargetDistanceKm == null ? '' : ', custom target active'}',
-                      child: ExcludeSemantics(
-                        child: Text(
-                          distanceDisplayText,
-                          style: Theme.of(context)
-                              .textTheme
-                              .headlineSmall
-                              ?.copyWith(
-                                color: hasInvalidCustomDistance
-                                    ? colorScheme.onSurfaceVariant
-                                    : colorScheme.onSurface,
-                                fontWeight: FontWeight.bold,
-                              ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final theme = Theme.of(context);
-                        final markerTextStyle =
-                            theme.textTheme.labelSmall ?? const TextStyle();
-                        final emphasizedMarkerStyle = markerTextStyle.copyWith(
-                          fontWeight: FontWeight.w800,
-                        );
-                        final direction = Directionality.of(context);
-                        final markerMeasurements =
-                            _distancePresetsKm.map((distance) {
-                          final label = '${distance.toInt()} km';
-                          final textPainter = TextPainter(
-                            text: TextSpan(
-                              text: label,
-                              style: emphasizedMarkerStyle,
-                            ),
-                            textDirection: direction,
-                            textScaler: MediaQuery.textScalerOf(context),
-                            maxLines: 1,
-                          )..layout();
-                          return (
-                            distance: distance,
-                            label: label,
-                            width: textPainter.width,
-                            height: textPainter.height,
-                          );
-                        }).toList(growable: false);
-                        final maximumMarkerWidth = markerMeasurements
-                            .map((marker) => marker.width)
-                            .reduce(
-                              (first, second) =>
-                                  first > second ? first : second,
-                            );
-                        final sliderHorizontalInset = math
-                            .max(
-                              _sliderOverlayRadius,
-                              maximumMarkerWidth / 2,
-                            )
-                            .toDouble();
-                        final trackInset =
-                            sliderHorizontalInset + _sliderTrackHeight / 2;
-                        final markerTrackWidth = math
-                            .max(
-                              0.0,
-                              constraints.maxWidth -
-                                  2 * sliderHorizontalInset -
-                                  _sliderTrackHeight,
-                            )
-                            .toDouble();
-                        double markerCenter(int index) {
-                          final distance = markerMeasurements[index].distance;
-                          final valuePosition =
-                              (distance - _minimumTargetDistanceKm) /
-                                  (_maximumTargetDistanceKm -
-                                      _minimumTargetDistanceKm);
-                          final visualPosition = direction == TextDirection.ltr
-                              ? valuePosition
-                              : 1 - valuePosition;
-                          return trackInset + visualPosition * markerTrackWidth;
-                        }
+  void _toggleCustomDistance() =>
+      setState(() => _showCustomDistance = !_showCustomDistance);
 
-                        final middlePresetIndex =
-                            _distancePresetsKm.indexOf(15);
-                        final visibleMarkerIndices = <int>[];
-                        bool hasRoomForMarker(int candidateIndex) {
-                          final candidate = markerMeasurements[candidateIndex];
-                          final candidateCenter = markerCenter(candidateIndex);
-                          return visibleMarkerIndices.every((index) {
-                            final existing = markerMeasurements[index];
-                            final minimumGap =
-                                (candidate.width + existing.width) / 2 +
-                                    AppSpacing.sm;
-                            return (candidateCenter - markerCenter(index))
-                                    .abs() >=
-                                minimumGap;
-                          });
-                        }
+  void _setPreferLoop(bool value) => setState(() => _preferLoop = value);
 
-                        for (final candidateIndex in [
-                          0,
-                          markerMeasurements.length - 1,
-                          middlePresetIndex,
-                          2,
-                          4,
-                          1,
-                          5,
-                        ]) {
-                          if (hasRoomForMarker(candidateIndex)) {
-                            visibleMarkerIndices.add(candidateIndex);
-                          }
-                        }
-                        visibleMarkerIndices.sort();
+  void _setAvoidMajorRoads(bool value) =>
+      setState(() => _avoidMajorRoads = value);
 
-                        final markerLabels = visibleMarkerIndices.map((index) {
-                          final marker = markerMeasurements[index];
-                          final isSelectedPreset = !hasCustomDistanceInput &&
-                              _targetDistanceKm == marker.distance;
-                          final isRecentlySnapped = isSelectedPreset &&
-                              _emphasizedPresetKm == marker.distance;
-                          return Positioned(
-                            left: markerCenter(index) - marker.width / 2,
-                            top: 0,
-                            width: marker.width,
-                            height: marker.height,
-                            child: IgnorePointer(
-                              child: Center(
-                                child: AnimatedScale(
-                                  duration: const Duration(milliseconds: 180),
-                                  curve: Curves.easeOutBack,
-                                  scale: isRecentlySnapped ? 1.12 : 1,
-                                  child: Text(
-                                    marker.label,
-                                    maxLines: 1,
-                                    softWrap: false,
-                                    style: markerTextStyle.copyWith(
-                                      color: isRecentlySnapped
-                                          ? colorScheme.primary
-                                          : isSelectedPreset
-                                              ? colorScheme.onSurface
-                                              : colorScheme.onSurfaceVariant,
-                                      fontWeight: isSelectedPreset
-                                          ? FontWeight.w800
-                                          : FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }).toList(growable: false);
-                        final labelAreaHeight = markerMeasurements
-                            .map((marker) => marker.height)
-                            .reduce(
-                              (first, second) =>
-                                  first > second ? first : second,
-                            );
-                        final sliderTheme = SliderTheme.of(context).copyWith(
-                          padding: EdgeInsets.zero,
-                          trackHeight: _sliderTrackHeight,
-                          trackShape: const RoundedRectSliderTrackShape(),
-                          thumbShape: const RoundSliderThumbShape(
-                            enabledThumbRadius: _sliderThumbRadius,
-                          ),
-                          overlayShape: const RoundSliderOverlayShape(
-                            overlayRadius: _sliderOverlayRadius,
-                          ),
-                          activeTrackColor: KaripaPalette.coral,
-                          inactiveTrackColor: colorScheme.outlineVariant,
-                          thumbColor: KaripaPalette.coral,
-                          overlayColor:
-                              KaripaPalette.coral.withValues(alpha: 0.16),
-                          tickMarkShape: const _DistancePresetTickMarkShape(
-                            minimum: _minimumTargetDistanceKm,
-                            maximum: _maximumTargetDistanceKm,
-                            step: _targetDistanceStepKm,
-                            presets: _distancePresetsKm,
-                          ),
-                          activeTickMarkColor: colorScheme.onPrimary,
-                          inactiveTickMarkColor:
-                              colorScheme.brightness == Brightness.light
-                                  ? KaripaPalette.stone
-                                  : KaripaPalette.charcoal,
-                          valueIndicatorColor: KaripaPalette.coral,
-                          valueIndicatorTextStyle: const TextStyle(
-                            color: KaripaPalette.midnight,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        );
+  void _setPreferSidewalks(bool value) =>
+      setState(() => _preferSidewalks = value);
 
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            SliderTheme(
-                              data: sliderTheme,
-                              child: Semantics(
-                                label: hasCustomDistanceInput
-                                    ? 'Standard distance slider'
-                                    : 'Target distance',
-                                hint: hasCustomDistanceInput
-                                    ? _customTargetDistanceKm == null
-                                        ? 'The custom distance is invalid. Correct or clear the field to use the standard slider.'
-                                        : 'The custom target is active. Clear the custom distance field to use this 3 to 30 kilometer slider.'
-                                    : 'Drag or tap the track to adjust between 3 and 30 kilometers in 0.5 kilometer increments.',
-                                child: Slider(
-                                  onChangeStart: (_) =>
-                                      _snappedPresetsDuringGesture.clear(),
-                                  onChangeEnd: (_) =>
-                                      _snappedPresetsDuringGesture.clear(),
-                                  padding: EdgeInsets.symmetric(
-                                    horizontal: sliderHorizontalInset,
-                                  ),
-                                  value: _customTargetDistanceKm == null
-                                      ? _targetDistanceKm
-                                      : _maximumTargetDistanceKm,
-                                  min: _minimumTargetDistanceKm,
-                                  max: _maximumTargetDistanceKm,
-                                  divisions: ((_maximumTargetDistanceKm -
-                                              _minimumTargetDistanceKm) /
-                                          _targetDistanceStepKm)
-                                      .round(),
-                                  label: hasCustomDistanceInput
-                                      ? 'Standard range only'
-                                      : '${_targetDistanceKm.toStringAsFixed(1)} km',
-                                  semanticFormatterCallback: (value) =>
-                                      '${value.toStringAsFixed(1)} kilometers',
-                                  onChanged:
-                                      hasCustomDistanceInput || _isGenerating
-                                          ? null
-                                          : _handleStandardDistanceChanged,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            SizedBox(
-                              height: labelAreaHeight,
-                              child: Stack(children: markerLabels),
-                            ),
-                            if (_customTargetDistanceKm != null ||
-                                hasInvalidCustomDistance) ...[
-                              const SizedBox(height: AppSpacing.sm),
-                              Text(
-                                hasInvalidCustomDistance
-                                    ? 'Standard slider paused until the custom distance is corrected or cleared.'
-                                    : 'Custom target active; standard slider covers 3 to 30 km.',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: AppSpacing.lg),
-                    TextField(
-                      controller: _customDistanceController,
-                      enabled: !_isGenerating,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      textInputAction: TextInputAction.done,
-                      onChanged: _handleCustomDistanceChanged,
-                      decoration: InputDecoration(
-                        labelText: 'Custom distance (km)',
-                        hintText: 'e.g. 30.5',
-                        helperText:
-                            'Leave blank for slider. Custom: 30.5 to 100 km in 0.5 km steps.',
-                        helperMaxLines: 3,
-                        errorText: _customDistanceError,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-
-              // Route Preferences Card
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: _panelDecoration(context),
-                child: Material(
-                  color: Colors.transparent,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(Icons.tune,
-                              color: Theme.of(context).colorScheme.onSurface,
-                              size: 22),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              'Route Preferences',
-                              style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.bold,
-                                  color:
-                                      Theme.of(context).colorScheme.onSurface),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Prefer Circular Loop',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 15)),
-                        subtitle: const Text(
-                            'Route starts and finishes at your current location',
-                            style: TextStyle(fontSize: 12)),
-                        value: _preferLoop,
-                        onChanged: (v) => setState(() => _preferLoop = v),
-                      ),
-                      const Divider(),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Avoid Major Roads',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 15)),
-                        subtitle: const Text(
-                            'Applied only when routing data supports this preference',
-                            style: TextStyle(fontSize: 12)),
-                        value: _avoidMajorRoads,
-                        onChanged: (v) => setState(() => _avoidMajorRoads = v),
-                      ),
-                      const Divider(),
-                      SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('Prioritize Sidewalks & Trails',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w600, fontSize: 15)),
-                        subtitle: const Text(
-                            'Sidewalk availability may be unknown in map data',
-                            style: TextStyle(fontSize: 12)),
-                        value: _preferSidewalks,
-                        onChanged: (v) => setState(() => _preferSidewalks = v),
-                      ),
-                      if (widget.activity.toLowerCase() == 'cycling') ...[
-                        const Divider(),
-                        SwitchListTile.adaptive(
-                          contentPadding: EdgeInsets.zero,
-                          title: const Text('Cycling Infrastructure',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.w600, fontSize: 15)),
-                          subtitle: const Text(
-                              'Cycling infrastructure may be unavailable in map data',
-                              style: TextStyle(fontSize: 12)),
-                          value: _preferCyclingLanes,
-                          onChanged: (v) =>
-                              setState(() => _preferCyclingLanes = v),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              if (_errorMessage == null) const SizedBox(height: 20),
-              if (_errorMessage != null)
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  margin: const EdgeInsets.only(bottom: 20),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainer,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                        color: Theme.of(context).colorScheme.outline),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.error_outline,
-                          color: Theme.of(context).colorScheme.onSurface,
-                          size: 20),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          _errorMessage!,
-                          style: TextStyle(
-                              color: Theme.of(context).colorScheme.onSurface,
-                              fontSize: 13),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-              ElevatedButton(
-                onPressed: _isGenerating || hasInvalidCustomDistance
-                    ? null
-                    : _handleGenerateRoutes,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: KaripaPalette.coral,
-                  foregroundColor: KaripaPalette.midnight,
-                  minimumSize: const Size.fromHeight(54),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                  elevation: 1,
-                ),
-                child: _isGenerating
-                    ? const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                                color: KaripaPalette.midnight, strokeWidth: 2),
-                          ),
-                          SizedBox(width: 12),
-                          Flexible(
-                            child: Text('Generating & Ranking Routes...',
-                                style: TextStyle(fontWeight: FontWeight.bold)),
-                          ),
-                        ],
-                      )
-                    : const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.auto_awesome, size: 20),
-                          SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              'Generate Routes',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.bold),
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
-              const SizedBox(height: 24),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  BoxDecoration _panelDecoration(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return BoxDecoration(
-      color: scheme.surface,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: scheme.outlineVariant),
-      boxShadow: [
-        BoxShadow(
-          color: scheme.shadow.withValues(alpha: 0.10),
-          blurRadius: 16,
-          offset: const Offset(0, 6),
-        ),
-      ],
-    );
-  }
-}
-
-class _DistancePresetTickMarkShape extends SliderTickMarkShape {
-  const _DistancePresetTickMarkShape({
-    required this.minimum,
-    required this.maximum,
-    required this.step,
-    required this.presets,
-  });
-
-  final double minimum;
-  final double maximum;
-  final double step;
-  final List<double> presets;
+  void _setPreferCyclingLanes(bool value) =>
+      setState(() => _preferCyclingLanes = value);
 
   @override
-  Size getPreferredSize({
-    required SliderThemeData sliderTheme,
-    required bool isEnabled,
-  }) =>
-      Size.zero;
-
-  @override
-  void paint(
-    PaintingContext context,
-    Offset center, {
-    required RenderBox parentBox,
-    required SliderThemeData sliderTheme,
-    required Animation<double> enableAnimation,
-    required Offset thumbCenter,
-    required bool isEnabled,
-    required TextDirection textDirection,
-  }) {
-    final trackRect = sliderTheme.trackShape!.getPreferredRect(
-      parentBox: parentBox,
-      sliderTheme: sliderTheme,
-      isEnabled: isEnabled,
-      isDiscrete: true,
-    );
-    final trackPadding = trackRect.height;
-    final adjustedTrackWidth = trackRect.width - trackPadding;
-    if (adjustedTrackWidth <= 0) return;
-
-    var position =
-        (center.dx - trackRect.left - trackPadding / 2) / adjustedTrackWidth;
-    if (textDirection == TextDirection.rtl) position = 1 - position;
-    final intervalCount = ((maximum - minimum) / step).round();
-    final tickIndex = (position * intervalCount).round();
-    final distance = minimum + tickIndex * step;
-    if (!presets.contains(distance)) return;
-
-    final isOnActiveTrack = textDirection == TextDirection.ltr
-        ? center.dx < thumbCenter.dx
-        : center.dx > thumbCenter.dx;
-    final markerColor = isOnActiveTrack
-        ? sliderTheme.activeTickMarkColor!
-        : sliderTheme.inactiveTickMarkColor!;
-    context.canvas.drawCircle(
-      center,
-      4.5,
-      Paint()..color = markerColor,
-    );
-  }
+  Widget build(BuildContext context) => _buildPlanningScreen(context);
 }

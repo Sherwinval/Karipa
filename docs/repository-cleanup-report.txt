@@ -1,0 +1,183 @@
+Karipa repository cleanup and source refactoring
+Date: 2026-12-05 (Asia/Taipei)
+
+This records the earlier cleanup phase. Subsequent ranking behavior and
+validation are documented in route-comparison-report.txt.
+
+Scope and safeguards
+
+The worktree was initially clean. Physical line counts include blank lines and
+comments. Audited backend/src TypeScript, backend/scripts TypeScript/JavaScript,
+and mobile/lib Dart. Tests, generated build output, dependencies, SDKs, native
+project configuration, and migrations are excluded from the production limit.
+No production file in the audited scope has 500 or more lines.
+
+Prisma schema/migrations, environment files/examples, active tests, models,
+dependencies, lockfiles, and native configuration were preserved. No commits,
+package upgrades, migrations, or behavior fixes were made. The current task's
+explicit backend/service cleanup authorization supersedes the older visual-task
+scope in mobile/AGENTS.md.
+
+Initial audit and implemented boundaries
+
+File                                                        Before  After
+mobile/lib/screens/activity_complete_screen.dart                592    386
+mobile/lib/screens/leaderboard_screen.dart                      502    342
+mobile/lib/services/api_service.dart                            561    396
+mobile/lib/widgets/home_dashboard.dart                          506    397
+backend/scripts/dev-with-tunnel.mjs                             501    413
+
+No backend/src TypeScript file reached 500 lines in this checkout. No eligible
+source file reached 700 lines. Existing route/service boundaries were retained.
+
+New files and responsibilities
+
+backend/scripts/tunnel-discovery.mjs (90 lines): discovery configuration,
+publication/retries, and public tunnel health verification. The launcher keeps
+its existing exported functions through re-exports.
+
+mobile/lib/services/api_transport.dart (48): authenticated headers, token access,
+and response error messages, shared by profile and other API operations.
+mobile/lib/services/profile_api.dart (154): profile requests and ETag cache.
+ApiService retains its existing public static methods and delegates profile
+operations. HTTP paths, bodies, response parsing, errors, timeouts, and cache
+invalidation behavior are preserved.
+
+mobile/lib/widgets/activity/activity_review_metrics.dart (133): responsive
+metric cards. mobile/lib/widgets/activity/activity_save_actions.dart (109):
+save/discard controls and result feedback. The screen retains saving/discard
+state, API argument construction, navigation, and its feedback GlobalKey.
+
+mobile/lib/widgets/leaderboard/leaderboard_cards.dart (168): leaderboard entries,
+current-user rank, and avatar decoding. Existing state and lifecycle ownership
+are preserved; the avatar retains its own local State.
+
+mobile/lib/widgets/home/home_panel.dart (17): shared panel appearance.
+mobile/lib/widgets/home/home_recent_activity_card.dart (101): history card.
+home_dashboard.dart re-exports HomeRecentActivityCard for existing callers.
+
+These modules follow their natural responsibilities rather than padding small
+modules to a target size. Comments and ordinary formatting were retained.
+
+Complete removal inventory
+
+Container configuration:
+- /compose.yaml
+- /compose.debug.yaml
+- /docker-compose.yml
+- /backend/Dockerfile
+- /backend/.dockerignore
+
+Confirmed legacy files and obsolete generated diagnostics:
+- /ai/ directory, including main.py, requirements.txt, its ignored .venv/
+  dependency environment, and __pycache__/ generated Python cache.
+- /backend/dist/services/geminiService.js
+- /mobile/flutter_analyze.txt
+
+Obsolete ignored diagnostic logs:
+- /backend-api-retry.log
+- /backend-final.log
+- /backend-tunnel.log
+- /dart-format-baseline.log
+- /flutter-after-analysis.log
+- /flutter-after.log
+- /flutter-baseline.log
+- /flutter-build-final.log
+- /flutter-build.log
+- /backend/favorite-routes-test-results.log
+- /backend/hybrid-test-results.log
+- /backend/routing-test-results.log
+- /mobile/favorite-routes-baseline-results.log
+- /mobile/favorite-routes-test-results.log
+- /mobile/flutter_01.log
+
+Reference evidence and documentation
+
+Before deletion, reference searches in backend/src (including its tests),
+backend/scripts, and mobile/lib found no use of the Python scorer, its Flask
+service URL/configuration, or Gemini. backend/tests does not exist; backend
+tests live in backend/src/tests. Searches including backend/dist also found no
+Gemini import; that generated artifact has no corresponding TypeScript source
+and references a dependency absent from package.json.
+
+No other source file was removed based solely on its age or filename. Active
+legacy-data compatibility paths and tests remain. Root .venv/, IDE settings,
+documentation screenshots, and retained compiled output were not removed as
+unproven dead files. Compilation-generated changes in retained backend/dist
+files were restored to avoid unrelated generated diffs.
+
+Removed obsolete setup references from README and database/changelog guides.
+Removed obsolete scorer links from current status and master context. Local
+PostgreSQL 16 + PostGIS setup and npm run dev instructions remain. Updated the
+historical Phase 0 report to remove its reference to the deleted analyzer dump.
+Removed ignore patterns specific to the deleted Python scorer.
+
+Neither backend/package.json nor mobile/pubspec.yaml contained container
+scripts, so neither manifest needed editing. Repository-owned file/config
+searches found no remaining container configuration or obsolete setup references.
+Dependency trees, SDKs, .git, and generated mobile caches were excluded.
+
+Resolved 387 static relative imports/exports/Dart parts across active source,
+tests, launcher scripts, tunnel worker, and retained backend/dist: zero missing
+targets. Historical prose naming former protected directories is retained.
+
+Top 10 remaining production sources (exact physical line counts)
+
+483 mobile/lib/theme/app_theme.dart
+413 backend/scripts/dev-with-tunnel.mjs
+405 mobile/lib/screens/password_recovery_screen.dart
+397 mobile/lib/widgets/home_dashboard.dart
+396 mobile/lib/services/api_service.dart
+389 mobile/lib/screens/active_tracking_screen.dart
+388 mobile/lib/screens/favorites_screen.dart
+386 mobile/lib/screens/activity_complete_screen.dart
+364 mobile/lib/screens/activity_selection_screen.dart
+362 mobile/lib/screens/activity_history_screen.dart
+
+106 production files scanned; zero files >= 500 lines. Equal counts are sorted
+by path; register_screen.dart also has 362 lines. Test files are outside this
+production-source requirement and were preserved.
+
+Validation actually performed
+
+- npm.cmd run build: passed (TypeScript compiler).
+- npm.cmd run test:dev-tunnel: all 14 tests passed.
+- npm.cmd test, before and after: 171 passed, 2 skipped, 4 failed.
+  Exactly the same failing test names in backend/src/tests/api.test.ts:
+  registers user/verifies/logs in; generates routes; saves/retrieves routes;
+  records/retrieves/deletes an activity. Registration cannot reach the configured
+  external database; subsequent authenticated calls fail with 401. The two
+  opt-in database tests remain skipped. Tests were not weakened or changed.
+- flutter analyze --no-pub, baseline and final: same 12 informational findings,
+  no new diagnostics. Exit status 1 remains because existing infos are fatal.
+  Findings are in activity_selection_screen.dart, login_screen.dart,
+  ready_to_start_screen.dart, and register_screen.dart.
+- flutter test --no-pub --reporter expanded, baseline and after refactoring:
+  445 passed, 6 skipped, 38 failed. Compared all failing test names: identical,
+  all in route_browsing_layout_test.dart. Existing failures include layout
+  overflows and missing expected route-details content. Changed screen/service
+  regression tests passed within the complete suite.
+- Formatted only the 11 changed/new Dart files. Three initially introduced
+  public-widget key lints were fixed before final analysis.
+- Mechanical comparison confirms extracted tunnel function bodies and profile
+  request bodies match the originals after export/helper qualification changes.
+  Activity screen constructor, saving, discard, and pre-build State logic match
+  the original exactly. Reviewed changed source, extracted files, and docs.
+- git diff --check: passed. No staged changes. Protected schema/environment,
+  manifests, dependencies, tests, models, and native files have no changes.
+
+Flutter checks used the installed SDK with existing resolved packages. The
+sandboxed wrapper initially stalled acquiring its external SDK cache; those
+attempts were stopped and checks completed with SDK-cache access. No Android,
+iOS, emulator, accessibility, or live GPS runtime checks were performed.
+
+An additional attempt to run backend tests with external network access was
+rejected by automatic approval review before execution: the configured Supabase
+database is an unverified external destination, and the end-to-end tests may
+create or delete remote records. No workaround was attempted. That additional
+remote run requires explicit user approval; the requested test command was
+already executed under restricted networking with the baseline results above.
+
+There are no intended API, payload, authentication, routing, ranking, navigation,
+recording, persistence, or UI behavior changes. Existing test/analysis failures
+limit validation; this report does not claim that all checks are green.

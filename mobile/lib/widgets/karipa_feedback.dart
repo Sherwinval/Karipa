@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 import '../theme/design_tokens.dart';
 import 'karipa_button.dart';
 import 'section_heading.dart';
@@ -30,25 +31,34 @@ class KaripaFeedback extends StatelessWidget {
       };
 
   @override
-  Widget build(BuildContext context) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(_icon, semanticLabel: kind.name),
-              const SizedBox(height: AppSpacing.md),
-              SectionHeading(title: title, subtitle: message),
-              if (onAction != null) ...[
-                const SizedBox(height: AppSpacing.lg),
-                KaripaButton.secondary(
-                    label: actionLabel!, onPressed: onAction),
-              ],
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final feedback = KaripaColors.of(context);
+    final iconColor = switch (kind) {
+      FeedbackKind.success => feedback.success,
+      FeedbackKind.warning => feedback.warning,
+      FeedbackKind.error => scheme.error,
+      FeedbackKind.information || FeedbackKind.empty => scheme.primary,
+    };
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(_icon, color: iconColor, semanticLabel: kind.name),
+            const SizedBox(height: AppSpacing.md),
+            SectionHeading(title: title, subtitle: message),
+            if (onAction != null) ...[
+              const SizedBox(height: AppSpacing.lg),
+              KaripaButton.secondary(label: actionLabel!, onPressed: onAction),
             ],
-          ),
+          ],
         ),
-      );
+      ),
+    );
+  }
 }
 
 /// Null value means an indeterminate operation; the caller supplies real status.

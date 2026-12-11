@@ -29,6 +29,7 @@ describe('Weekly leaderboard access', () => {
 
 const originalValhallaBaseUrl = process.env.VALHALLA_BASE_URL;
 const originalAiRouteRankingEnabled = process.env.AI_ROUTE_RANKING_ENABLED;
+const originalGroqKey = process.env.GROQ_API_KEY;
 const originalGroqEnabled = process.env.GROQ_ENABLED;
 const originalMaxDeviation = process.env.ROUTE_MAX_DISTANCE_DEVIATION_KM;
 const originalLocationEncryptionKey = process.env.LOCATION_DATA_ENCRYPTION_KEY;
@@ -36,7 +37,10 @@ beforeEach(() => {
   process.env.LOCATION_DATA_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  if (originalGroqKey === undefined) delete process.env.GROQ_API_KEY;
+  else process.env.GROQ_API_KEY = originalGroqKey;
   if (originalLocationEncryptionKey === undefined) {
     delete process.env.LOCATION_DATA_ENCRYPTION_KEY;
   } else {
@@ -99,6 +103,10 @@ function mockRouteShape(distanceKm: number, lat: number, lon: number): string {
 }
 
 describe('Routing Service & AI Recommendation', () => {
+  beforeEach(() => {
+    vi.stubEnv('ORS_BASE_URL', 'http://ors.test');
+    vi.stubEnv('ORS_API_KEY', 'test-ors-key');
+  });
   it.each(['/evaluate', '/recommend'])(
     'rejects client-supplied route geometry at %s',
     async (endpoint) => {
@@ -120,6 +128,7 @@ describe('Routing Service & AI Recommendation', () => {
         trip: {
           legs: [{
             shape: mockRouteShape(3, lat, lon),
+            maneuvers: [{ highway: false, toll: false }],
             summary: { length: 3.0, time: 600 },
           }],
           summary: { length: 3.0, time: 600 },
@@ -154,6 +163,7 @@ describe('Routing Service & AI Recommendation', () => {
         trip: {
           legs: [{
             shape: mockRouteShape(3, body.locations[0].lat, body.locations[0].lon),
+            maneuvers: [{ highway: false, toll: false }],
             summary: { length: 3, time: 600 },
           }],
           summary: { length: 3, time: 600 },
@@ -174,11 +184,12 @@ describe('Routing Service & AI Recommendation', () => {
     expect(response.status).toBe(200);
     expect(response.body.success).toBe(true);
     expect(response.body.meta.notesInterpreted).toBe(false);
-    expect(JSON.parse(String(requests[0].body)).costing_options.pedestrian.sidewalk_factor).toBe(0.5);
+    expect(JSON.parse(String(requests.find(item => item.body && JSON.parse(String(item.body)).costing)?.body)).costing_options.pedestrian.sidewalk_factor).toBe(0.5);
     expect(response.body.routes[0].rankingSource).toBe('deterministic_fallback');
   });
 
-  it('does not return candidates outside the configured distance tolerance', async () => {
+  it('returns usable alternatives outside the preferred distance tolerance', async () => {
+    vi.stubEnv('ROUTE_MAX_DISTANCE_DEVIATION_KM', '');
     process.env.VALHALLA_BASE_URL = 'http://localhost:8002';
     process.env.AI_ROUTE_RANKING_ENABLED = 'false';
     process.env.GROQ_ENABLED = 'false';
@@ -188,6 +199,7 @@ describe('Routing Service & AI Recommendation', () => {
         trip: {
           legs: [{
             shape: mockRouteShape(6, body.locations[0].lat, body.locations[0].lon),
+            maneuvers: [{ highway: false, toll: false }],
             summary: { length: 6, time: 1000 },
           }],
           summary: { length: 6, time: 1000 },
@@ -204,9 +216,9 @@ describe('Routing Service & AI Recommendation', () => {
         startLocation: { latitude: 14.5995, longitude: 120.9842 },
       });
 
-    expect(response.status).toBe(404);
-    expect(response.body.message).toContain('within 0.5 km');
-    expect(response.body.routes).toBeUndefined();
+    expect(response.status).toBe(200);
+    expect(response.body.routes[0].distanceKm).toBe(6);
+    expect(response.body.meta.closeCandidateAvailable).toBe(false);
   });
 
   it('ranks candidate routes by distance and preferences', async () => {

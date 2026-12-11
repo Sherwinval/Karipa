@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../theme/design_tokens.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:provider/provider.dart';
+
 import '../models/route_model.dart';
-import '../widgets/status_badge.dart';
-import '../widgets/route_map_widget.dart';
 import '../services/unit_preferences.dart';
+import '../theme/design_tokens.dart';
+import '../widgets/favorite_route_button.dart';
+import '../widgets/route_browsing_card.dart';
+import '../widgets/route_map_widget.dart';
+import '../widgets/routes/route_comparison_banner.dart';
+import 'route_presentation.dart';
 
 class RecommendedRoutesScreen extends StatelessWidget {
   final List<PathRoute> routes;
@@ -24,344 +28,235 @@ class RecommendedRoutesScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final units = context.watch<UnitPreferences>();
+    final presentations =
+        RoutePresentations(routes, targetDistanceKm: targetDistanceKm);
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      appBar: AppBar(
-        title: const Text('Recommended Routes',
-            style: TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: Theme.of(context).colorScheme.surface,
-        elevation: 0,
-      ),
+      appBar: routeAppBar(context, 'Recommended Routes'),
       body: SafeArea(
-        child: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.all(20.0),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate(
-                  [
-                    Container(
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surface,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                            color: Theme.of(context).colorScheme.outline),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .surfaceContainer,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Icon(Icons.explore,
-                                color: Theme.of(context).colorScheme.onSurface,
-                                size: 24),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  '${activity.toUpperCase()} • ${units.formatDistance(targetDistanceKm, decimals: 1).toUpperCase()} TARGET',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                    letterSpacing: 0.8,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${routes.length} valid routes ranked by actual network distance',
-                                  style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold,
-                                    color:
-                                        Theme.of(context).colorScheme.onSurface,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    _buildRankingNotice(context),
-                    const SizedBox(height: 16),
-                  ],
+        top: false,
+        child: LayoutBuilder(builder: (context, constraints) {
+          final inset = routePageInset(constraints.maxWidth);
+          return ListView.builder(
+            padding:
+                EdgeInsets.fromLTRB(inset, AppSpacing.md, inset, AppSpacing.xl),
+            itemCount: routes.length + 2,
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return _RouteSummary(
+                  activity: activity,
+                  target: targetDistanceKm.isFinite && targetDistanceKm > 0
+                      ? units.formatDistance(targetDistanceKm, decimals: 2)
+                      : 'Unavailable',
+                  routes: routes,
+                  presentations: presentations,
+                  targetDistanceKm: targetDistanceKm,
+                );
+              }
+              if (index == routes.length + 1) {
+                return _RankingDetails(routes: routes);
+              }
+              final route = routes[index - 1];
+              final presentation = presentations.items[index - 1];
+              return Padding(
+                key: ValueKey(route.id),
+                padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+                child: _RouteCard(
+                  presentation: presentation,
+                  units: units,
+                  targetDistanceKm: targetDistanceKm,
+                  onView: () => Navigator.pushNamed(
+                    context,
+                    '/route_details',
+                    arguments: {
+                      'route': route,
+                      'activity': activity,
+                      'currentLocation': currentLocation,
+                      'displayName': presentation.name,
+                      'presentation': presentation,
+                    },
+                  ),
                 ),
-              ),
+              );
+            },
+          );
+        }),
+      ),
+    );
+  }
+}
+
+class _RouteSummary extends StatelessWidget {
+  const _RouteSummary(
+      {required this.activity,
+      required this.target,
+      required this.routes,
+      required this.presentations,
+      required this.targetDistanceKm});
+
+  final String activity;
+  final String target;
+  final List<PathRoute> routes;
+  final RoutePresentations presentations;
+  final double targetDistanceKm;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final recommendation = presentations.recommended;
+    final content =
+        recommendation?.contentFor(units: context.watch<UnitPreferences>());
+    final outsideTolerance =
+        routesOutsideTargetTolerance(routes, targetDistanceKm);
+    final notices = routes
+        .map(routePreferenceLimitation)
+        .whereType<String>()
+        .where((notice) => notice.isNotEmpty)
+        .toSet();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('${routeActivityLabel(activity)} · $target target',
+            style: theme.textTheme.titleMedium),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+            routes.length == 1
+                ? '1 route available'
+                : '${routes.length} routes available',
+            style: theme.textTheme.bodyMedium
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        if (recommendation != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          RouteComparisonBanner(
+              name: recommendation.name,
+              insight: content!.reason!,
+              planningTip: content.planningTip,
+              usesAiComparison: recommendation.route.usesAiComparison),
+        ],
+        if (presentations.hasRecommendationConflict) ...[
+          const SizedBox(height: AppSpacing.md),
+          Text('Recommendation unavailable. Compare the routes below.',
+              style: theme.textTheme.bodyMedium),
+        ],
+        if (outsideTolerance) ...[
+          const SizedBox(height: AppSpacing.md),
+          Text(
+              'No routes within your target range. These are the closest available options.',
+              style: theme.textTheme.bodyMedium),
+        ],
+        for (final notice in notices) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(notice, style: theme.textTheme.bodySmall),
+        ],
+      ]),
+    );
+  }
+}
+
+class _RankingDetails extends StatelessWidget {
+  const _RankingDetails({required this.routes});
+  final List<PathRoute> routes;
+
+  @override
+  Widget build(BuildContext context) {
+    if (routes.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final notes = routes
+        .map((route) => route.generationNote?.trim())
+        .whereType<String>()
+        .where((note) => note.isNotEmpty)
+        .toSet()
+        .difference(routes
+            .map((route) => route.preferenceNotice?.trim())
+            .whereType<String>()
+            .toSet());
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ExpansionTile(
+        key: const PageStorageKey('route-ranking-disclosure'),
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: AppSpacing.md),
+        expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        title: Text('How routes are ranked', style: theme.textTheme.labelLarge),
+        children: [
+          for (final bullet
+              in routeRankingBullets(routes.first.usesAiComparison))
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              child: Text('• $bullet', style: theme.textTheme.bodySmall),
             ),
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 20.0),
-              sliver: SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, index) => _buildRouteCard(context, routes[index]),
-                  childCount: routes.length,
-                ),
-              ),
-            ),
+        ],
+      ),
+      if (notes.isNotEmpty)
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+          shape: const Border(),
+          collapsedShape: const Border(),
+          title: Text('Generation details', style: theme.textTheme.labelLarge),
+          children: [
+            for (final note in notes)
+              Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                  child: Text(note, style: theme.textTheme.bodySmall))
           ],
         ),
-      ),
-    );
+    ]);
   }
+}
 
-  Widget _buildRankingNotice(BuildContext context) {
-    final units = context.read<UnitPreferences>();
-    final firstRoute = routes.isEmpty ? null : routes.first;
-    final threshold = firstRoute?.maximumDistanceDeviationKm;
-    final rankingMessage = firstRoute?.rankingSource == 'ai_assisted'
-        ? 'AI explanations and preference signals can break ties between routes within 0.05 km of the closest match.'
-        : 'Deterministic ranking was used. Route validity and actual distance take priority.';
-    final thresholdMessage = threshold == null
-        ? 'No distance tolerance was provided by the route service.'
-        : firstRoute!.closeCandidateAvailable == true
-            ? 'Only routes within ${units.formatDistance(threshold)} of the target are shown.'
-            : 'No route is within ${units.formatDistance(threshold)} of the target.';
+class _RouteCard extends StatelessWidget {
+  const _RouteCard(
+      {required this.presentation,
+      required this.units,
+      required this.targetDistanceKm,
+      required this.onView});
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainer,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Theme.of(context).colorScheme.outline),
-          ),
-          child: Text(
-            '$rankingMessage $thresholdMessage',
-            style: TextStyle(
-              fontSize: 13,
-              color: Theme.of(context).colorScheme.onSurface,
-            ),
-          ),
-        ),
-        if (firstRoute?.preferenceNotice != null) ...[
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainer,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Theme.of(context).colorScheme.outline),
-            ),
-            child: Text(
-              firstRoute!.preferenceNotice!,
-              style: TextStyle(
-                fontSize: 13,
-                color: Theme.of(context).colorScheme.onSurface,
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
-  }
+  final RoutePresentation presentation;
+  PathRoute get route => presentation.route;
+  final UnitPreferences units;
+  final double targetDistanceKm;
+  final VoidCallback onView;
 
-  Widget _buildRouteCard(BuildContext context, PathRoute route) {
-    final units = context.read<UnitPreferences>();
-    final isTop = route.isTopRecommendation;
-
-    return Container(
-      key: ValueKey(route.id),
-      margin: const EdgeInsets.only(bottom: 20),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: isTop
-              ? Theme.of(context).colorScheme.outline
-              : Theme.of(context).colorScheme.outline,
-          width: isTop ? 2.0 : 1.0,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: isTop
-                ? KaripaPalette.midnight.withValues(alpha: 0.12)
-                : KaripaPalette.midnight.withValues(alpha: 0.03),
-            blurRadius: 14,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Top Badges bar
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                StatusBadge(
-                  text: isTop
-                      ? route.rankingSource == 'ai_assisted'
-                          ? 'AI recommendation'
-                          : 'Closest distance'
-                      : 'Alternative',
-                  color: Theme.of(context).colorScheme.onSurface,
-                  icon: isTop ? Icons.star : Icons.thumb_up_alt_outlined,
-                ),
-              ],
-            ),
-          ),
-
-          // Route Name & Metrics
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  route.name,
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.bold,
-                    color: Theme.of(context).colorScheme.onSurface,
-                    letterSpacing: -0.3,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    _buildMetricChip(context, Icons.straighten,
-                        'Actual ${units.formatDistance(route.distanceKm)}'),
-                    const SizedBox(width: 12),
-                    _buildMetricChip(context, Icons.flag_outlined,
-                        'Target ${units.formatDistance(targetDistanceKm)}'),
-                    if (route.features['isLoop'] == true) ...[
-                      const SizedBox(width: 12),
-                      _buildMetricChip(context, Icons.loop, 'Loop Circuit'),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Distance difference: ${units.formatDistance(route.absoluteDistanceDeviationKm)} (${route.percentageDistanceDeviation.toStringAsFixed(1)}%)',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  route.reasoning.isEmpty
-                      ? 'Actual route distance is used for distance-first ordering.'
-                      : route.reasoning,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    height: 1.3,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Text(
-              (route.features['roadTypes'] as List?)?.isNotEmpty == true
-                  ? 'Available map labels: ${(route.features['roadTypes'] as List).join(', ')}. Sidewalks, cycling infrastructure, elevation, and lighting are not verified by the available routing data.'
-                  : 'Geographic detail is limited: road classifications, sidewalks, cycling infrastructure, elevation, and lighting are unavailable or unverified.',
-              style: TextStyle(
-                fontSize: 12,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // Real Map Preview snippet
-          if (route.coordinates.isNotEmpty)
-            Container(
-              height: 160,
-              margin: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                border:
-                    Border.all(color: Theme.of(context).colorScheme.outline),
-              ),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: RouteMapWidget(
-                  routePoints: route.coordinates,
-                  interactive: false,
-                  initialZoom: 13.8,
-                ),
-              ),
-            ),
-
-          // View Details Action
-          Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: ElevatedButton(
-              onPressed: () {
-                Navigator.pushNamed(
-                  context,
-                  '/route_details',
-                  arguments: {
-                    'route': route,
-                    'activity': activity,
-                    'currentLocation': currentLocation,
-                  },
-                );
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: isTop
-                    ? KaripaPalette.coral
-                    : Theme.of(context).colorScheme.surfaceContainer,
-                foregroundColor: isTop
-                    ? KaripaPalette.midnight
-                    : Theme.of(context).colorScheme.onSurface,
-                minimumSize: const Size.fromHeight(48),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-                elevation: 0,
-              ),
-              child: const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text('View Route Details',
-                      style: TextStyle(fontWeight: FontWeight.bold)),
-                  SizedBox(width: 6),
-                  Icon(Icons.arrow_forward, size: 16),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMetricChip(BuildContext context, IconData icon, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 15, color: Theme.of(context).colorScheme.onSurface),
-        const SizedBox(width: 4),
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final supportingText = theme.textTheme.bodyMedium
+        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final insight = presentation.insight;
+    return RouteBrowsingCard(
+      name: presentation.name,
+      compactHeader: true,
+      activity: routeActivityLabel(route.activityType),
+      activityIcon: routeActivityIcon(route.activityType),
+      recommendation:
+          presentation.isRecommended ? const RouteRecommendationBadge() : null,
+      metrics: routeMetricsLabel(route, units),
+      actions: FavoriteRouteButton(route: route),
+      onView: onView,
+      preview: route.coordinates.length >= 2
+          ? Semantics(
+              image: true,
+              label: 'Map preview for ${presentation.name}',
+              child: SizedBox(
+                  height: 140,
+                  child: RouteMapWidget(
+                      routePoints: route.coordinates,
+                      interactive: false,
+                      initialZoom: 13.8)))
+          : Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Text('Map preview unavailable', style: supportingText)),
+      details: [
+        const SizedBox(height: AppSpacing.xs),
         Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: Theme.of(context).colorScheme.onSurface,
-          ),
-        ),
+            routeTargetComparison(route, units,
+                requestedTargetKm: targetDistanceKm),
+            style: supportingText),
+        if (insight != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(insight, style: supportingText),
+        ],
       ],
     );
   }

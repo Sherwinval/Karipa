@@ -1,5 +1,6 @@
+import '../models/route_model.dart';
+import '../widgets/favorite_route_button.dart';
 import 'package:flutter/material.dart';
-import '../theme/design_tokens.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/activity_model.dart';
@@ -35,8 +36,8 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: KaripaPalette.coral,
-              foregroundColor: KaripaPalette.midnight,
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
             ),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Delete'),
@@ -92,6 +93,12 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
         backgroundColor: Theme.of(context).colorScheme.surface,
         elevation: 0,
         actions: [
+          if (a.recordingMode == 'plan_route' && routePoints.length >= 2)
+            FavoriteRouteButton(
+                route: PathRoute.fromJson({
+              ...a.routeData!,
+              'activityType': a.activityType,
+            })),
           IconButton(
             icon: _isDeleting
                 ? const SizedBox(
@@ -183,7 +190,6 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
                           units.distanceFromKm(a.distanceKm).toStringAsFixed(2),
                       unit: units.distanceUnit,
                       icon: Icons.straighten,
-                      color: KaripaPalette.coral,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -192,7 +198,6 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
                       label: 'Active duration',
                       value: a.formattedDuration,
                       icon: Icons.timer_outlined,
-                      color: KaripaPalette.coral,
                     ),
                   ),
                 ],
@@ -205,7 +210,6 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
                       label: 'Total elapsed',
                       value: _formatDuration(a.totalElapsedSeconds),
                       icon: Icons.schedule,
-                      color: KaripaPalette.coral,
                     ),
                   ),
                   if (a.targetDistanceKm != null) ...[
@@ -215,7 +219,6 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
                         label: 'Target distance',
                         value: units.formatDistance(a.targetDistanceKm!),
                         icon: Icons.flag_outlined,
-                        color: KaripaPalette.coral,
                       ),
                     ),
                   ],
@@ -233,7 +236,6 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
                               : units.formatSpeed(a.averageSpeedKmh!)
                           : units.formatPace(a.averagePaceMinPerKm ?? 0),
                       icon: Icons.speed,
-                      color: KaripaPalette.coral,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -243,7 +245,6 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
                       value: a.calories?.toStringAsFixed(0) ?? 'Unavailable',
                       unit: a.calories == null ? null : 'kcal',
                       icon: Icons.local_fire_department,
-                      color: KaripaPalette.coral,
                     ),
                   ),
                 ],
@@ -282,7 +283,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surface,
+                  color: Theme.of(context).colorScheme.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(16),
                   border:
                       Border.all(color: Theme.of(context).colorScheme.outline),

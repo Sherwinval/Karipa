@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../theme/design_tokens.dart';
 import '../widgets/karipa_auth_layout.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
@@ -207,7 +206,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   return null;
                 },
                 decoration: InputDecoration(
-                  labelText: 'Full Name',
+                  labelText: 'Username',
                   hintText: 'Alex Santos',
                   prefixIcon: Icon(Icons.person_outline,
                       color: Theme.of(context).colorScheme.onSurface),
@@ -297,19 +296,18 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ElevatedButton(
                 onPressed: _isLoading ? null : _handleRegister,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: KaripaPalette.coral,
-                  foregroundColor: KaripaPalette.midnight,
                   minimumSize: const Size.fromHeight(54),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14)),
                   elevation: 0,
                 ),
                 child: _isLoading
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 22,
                         height: 22,
                         child: CircularProgressIndicator(
-                            color: KaripaPalette.midnight, strokeWidth: 2.5),
+                            color: Theme.of(context).disabledColor,
+                            strokeWidth: 2.5),
                       )
                     : const Text(
                         'Register',
@@ -329,11 +327,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               Theme.of(context).colorScheme.onSurfaceVariant)),
                   TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: Text(
+                    child: const Text(
                       'Sign in',
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurface,
-                          fontWeight: FontWeight.bold),
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
                 ],

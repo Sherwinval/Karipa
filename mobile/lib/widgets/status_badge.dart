@@ -3,16 +3,15 @@ import '../theme/design_tokens.dart';
 
 class StatusBadge extends StatelessWidget {
   final String text;
-  final Color? color;
   final IconData? icon;
 
-  const StatusBadge({super.key, required this.text, this.color, this.icon});
+  const StatusBadge({super.key, required this.text, this.icon});
 
   @override
   Widget build(BuildContext context) {
-    final fill =
-        KaripaPalette.approvedOr(color, KaripaPalette.supportingSurface);
-    final ink = KaripaPalette.onFill(fill);
+    final scheme = Theme.of(context).colorScheme;
+    final fill = scheme.secondaryContainer;
+    final ink = scheme.onSecondaryContainer;
     return Semantics(
       label: text,
       child: ExcludeSemantics(

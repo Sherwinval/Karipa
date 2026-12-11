@@ -1,6 +1,6 @@
 # Karipa Phase 0 report
 
-Historical Phase 0 snapshot. Its palette recommendation and approval stop point were superseded by the user's Phase 1 brief. See the [approved design system](karipa-design-system.md) and [Phase 1 report](frontend-phase1-report.md) for current work.
+Historical Phase 0 snapshot. See the [approved design system](karipa-design-system.md) for current roles and the [Phase 1 report](frontend-phase1-report.md) for subsequent work.
 
 Completed 2026-10-10 on Windows. Scope: persistent frontend guidance, initial mobile display-name update, design exploration, Graphify evaluation, and before/after frontend checks. The later project-wide rebrand aligned the technical and user-facing identity on Karipa. No palette or full UI redesign had been implemented at this historical checkpoint.
 
@@ -15,7 +15,7 @@ Five files were added and twelve existing files updated. All application/test/na
 | `mobile/AGENTS.md` | Added persistent frontend scope, protected paths and embedded business logic, conventions, accessibility, navigation/state rules, and diff/validation requirements. No existing repository AGENTS file was found to overwrite. |
 | `mobile/README.md` | Replaced Flutter starter text with Karipa identity and links to the actual frontend documentation. |
 | `docs/frontend-development.md` | Added verified environment, architecture, running/debugging, VS Code, device workflow, reload/restart, read-only validation, and screenshot comparison guidance. |
-| `docs/karipa-design-exploration.md` | Added four-palette comparison, explicit ColorScheme/component/map/status proposals, calculated contrast, UI language, and proposed Phase 1 sequence. |
+| `docs/karipa-design-exploration.md` | Explored color role, component, and map options, assessed contrast, and proposed the Phase 1 sequence. |
 | `docs/graphify-evaluation.md` | Added separate knowledge-graph and Flutter-chart assessments, primary sources, uncertainty, and adoption recommendation. |
 | `docs/frontend-phase0-report.md` | This change inventory, baseline comparison, unresolved issues, and approval boundary. |
 
@@ -49,7 +49,7 @@ SDK: Flutter **3.47.7 stable**, Dart **3.13.5**, DevTools **2.60.0**. Commands r
 
 The smoke test pumps the splash once. `SplashScreen._checkSession` schedules a 1.6-second delayed callback, which remains pending when the test finishes. Only the test name and text expectation were changed; lifecycle/test-harness repairs need a separate scoped task. Do not present this test run as passing.
 
-Analyzer findings concern `withOpacity`, `Switch.activeColor`, const opportunities, and one field that could be final. The tracked `mobile/flutter_analyze.txt` is an older snapshot and is not the current check result. No new diagnostic category or test failure was observed in this change.
+Analyzer findings concern `withOpacity`, `Switch.activeColor`, const opportunities, and one field that could be final. No new diagnostic category or test failure was observed in this change.
 
 The first restricted doctor invocation stalled on the SDK cache lock and was stopped; checks were rerun with approval for SDK-cache access outside the project. This is a tooling-access limitation, not an app regression. No Android/iOS build, running-device check, visual screenshot, or end-to-end backend check was performed. Native launcher/display behavior requires a later full rebuild on supported devices.
 
@@ -67,21 +67,14 @@ These are source observations, not a successful runtime certification or new app
 | Completion/persistence | Save request followed by completion screen; activity history/detail screens | Save exceptions are logged and navigation still reaches a summary saying the workout was saved. Persistence success must be handled by the integration owner before UI can truthfully guarantee it. Guest persistence is not established by the frontend. |
 | Navigation | Fifteen screens registered through `onGenerateRoute`; home opens history/profile | Existing bottom navigation pushes screens rather than using a persistent tab shell. Required arguments contain casts; preserve contracts during UI work. |
 | Unused screens | Seventeen screen files overall | `routes_screen.dart` is placeholder copy; `activity_setup_screen.dart` simulates generation and supplies arguments incompatible with the registered route-details constructor. Neither is wired into the active named routes. Do not enable them as a styling task. |
-| Visual foundation | Material 3, Inter/Manrope, theme extension, map/metric/status widgets | Hardcoded screen colors and spacing bypass the central theme. Light mode is forced. Responsive/large-text/outdoor behavior has not been tested on devices in Phase 0. |
+| Visual foundation | Material 3, Inter/Manrope, theme extension, map/metric/status widgets | Hardcoded screen colors and spacing bypass the central theme. Phase 0 forced light mode. Its validation did not include responsive, large-text, or outdoor device checks. |
 | Reproducibility | Existing manifest and local resolved packages | Ignored lockfile and a much older manifest Dart lower bound than the resolved packages complicate clean-checkout reproducibility. Team-owned SDK/dependency decisions are needed. |
 
 Protected logic was inspected to identify these boundaries; none of these functional gaps was repaired in Phase 0.
 
-## Design recommendation — not implemented
+## Design exploration
 
-| Candidate | Assessment | Key contrast constraint |
-| --- | --- | --- |
-| Trail Spark | **Primary recommendation:** outdoor identity, broad activity appeal, closest to existing forest/lime tokens | Main text/page 14.34:1; white/forest 12.33:1. Lime needs dark text; green text on the page fails ordinary-text AA. |
-| Sunset Stride | Warm and energetic; workable with disciplined dark controls | Main text/page 12.36:1. Both white/orange and supplied charcoal/orange fail ordinary-text AA; proposed deeper text passes. |
-| Coastal Motion | **Alternative:** approachable and related to current teal screen styling | Main text/page 12.58:1. White fails on teal and sky; use dark text. |
-| Velocity Ink | Strong contrast and a performance character; more visual distance from current theme | Main text/page 15.89:1. White/iris and ink/iris fail ordinary-text AA; lime needs dark text. |
-
-The [full proposal](karipa-design-exploration.md) gives each candidate's ColorScheme roles, primary/secondary buttons, card/page surfaces, navigation, workout dashboard, route/marker treatments, common semantic states, and checked foreground/background ratios. It also defines Inter/Manrope usage, spacing/radii, readable metrics, existing Material activity icons, accessible controls, restrained motion, and responsive review criteria. None guarantees sunlight or map-tile contrast without device validation.
+Phase 0 assessed candidate themes, semantic states, map treatments, and foreground contrast. It recorded typography, spacing, readable metrics, activity icons, motion, and responsive review criteria. Use the [approved design system](karipa-design-system.md) for current color roles and contrast. The Phase 0 work did not include sunlight or live tile validation.
 
 ## Graphify recommendation
 
@@ -99,4 +92,4 @@ Before Phase 1, obtain:
 
 Proposed Phase 1: approve exact tokens; consolidate the existing light theme and component styles; introduce only justified presentation components with existing callbacks/data; review a representative screen and tracking-metric layout; add focused accessibility/visual checks; then agree on screen-by-screen rollout. The smoke-test timer fix should be reviewed independently from the theme work.
 
-**Stop point:** Phase 0 is complete. Await the user's final palette choice and Phase 1 approval before implementation. The user's explicit phase boundary is the reason further UI work has not begun.
+Phase 0 stopped after discovery and baseline checks. Implementation began under the later Phase 1 authorization.

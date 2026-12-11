@@ -6,10 +6,17 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/route_model.dart';
 import '../services/location_service.dart';
+import '../services/navigation_heading_tracker.dart';
+import '../services/route_progress_tracker.dart';
 import '../services/api_service.dart';
 import '../services/calorie_estimation_service.dart';
+import '../widgets/activity_confirmation_dialog.dart';
 import '../widgets/route_map_widget.dart';
+import '../widgets/map/navigation_bottom_hud.dart';
 import '../services/unit_preferences.dart';
+
+part 'active_tracking_view.dart';
+part 'active_tracking_widgets.dart';
 
 class ActiveTrackingScreen extends StatefulWidget {
   final PathRoute? route;
@@ -34,6 +41,7 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
   // Activity state
   bool _isPaused = false;
   bool _isFinished = false;
+  bool _hasStarted = true;
 
   // Real GPS & movement data
   StreamSubscription<RecordedPoint>? _locationSubscription;
@@ -42,11 +50,22 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
   RecordedPoint? _previousDistancePoint;
   final List<LatLng> _trackedLatLngs = [];
   LatLng? _currentPosition;
+  RecordedPoint? _navigationFix;
+  final _heading = NavigationHeadingTracker();
+  final _eta = NavigationEta();
+  RouteProgressTracker? _progress;
   DateTime? _lastAcceptedGpsAt;
   String? _locationMessage;
+  static const _inaccurateFixMessage =
+      'GPS accuracy is too low to record this fix. Distance uses accurate GPS fixes only.';
+  static const _staleFixMessage =
+      'No recent accurate GPS fix. Recorded distance is not increasing until location updates resume.';
+  static const _backgroundPauseMessage =
+      'Recording paused because Karipa left the foreground. Background tracking is not supported; resume manually when the app is open.';
 
   // Active duration tracking (excluding paused intervals)
   Timer? _timer;
+  final _metricTick = ValueNotifier(0);
   final Stopwatch _activeStopwatch = Stopwatch();
   final Stopwatch _elapsedStopwatch = Stopwatch();
   DateTime _startedAt = DateTime.now();
@@ -107,36 +126,50 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   }
 
-  String get _formattedEta {
-    return 'Unavailable';
-  }
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _startedAt = DateTime.now();
-    _activeStopwatch.start();
-    _elapsedStopwatch.start();
-    _idempotencyKey = 'tracking-${_startedAt.toUtc().microsecondsSinceEpoch}';
+    _hasStarted = !_isFreeRecording;
+    final route = widget.route;
+    if (!_isFreeRecording && route != null && route.coordinates.length > 1) {
+      final progress = RouteProgressTracker(route.coordinates);
+      if (progress.points.length > 1) _progress = progress;
+    }
 
     if (widget.initialPosition != null) {
       _currentPosition = LatLng(
         widget.initialPosition!.latitude,
         widget.initialPosition!.longitude,
       );
+      final fix = RecordedPoint.fromPosition(widget.initialPosition!);
+      if (fix.accuracy <= 30) _navigationFix = fix;
     }
 
+    if (_hasStarted) _beginRecordingSession();
+    _loadProfileWeight();
+  }
+
+  void _startRecording() {
+    if (_hasStarted || _isFinished) return;
+    setState(() => _hasStarted = true);
+    _beginRecordingSession();
+  }
+
+  void _beginRecordingSession() {
+    _startedAt = DateTime.now();
+    _idempotencyKey = 'tracking-${_startedAt.toUtc().microsecondsSinceEpoch}';
+    _activeStopwatch.start();
+    _elapsedStopwatch.start();
+    if (_navigationFix case final fix?) _updateNavigation(fix);
     _startActiveTimer();
     unawaited(_startGpsStream());
-    _loadProfileWeight();
     _gpsFreshnessTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       final lastUpdate = _lastAcceptedGpsAt;
       if (_isPaused || lastUpdate == null || !mounted) return;
       if (DateTime.now().difference(lastUpdate) > const Duration(seconds: 15)) {
         setState(() {
-          _locationMessage =
-              'No recent accurate GPS fix. Recorded distance is not increasing until location updates resume.';
+          _locationMessage = _staleFixMessage;
         });
       }
     });
@@ -145,7 +178,7 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
   void _startActiveTimer() {
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
+      if (mounted) _metricTick.value++;
     });
   }
 
@@ -186,8 +219,7 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
           _currentPosition = recordedPoint.toLatLng();
 
           if (recordedPoint.accuracy > 30.0) {
-            _locationMessage =
-                'GPS accuracy is too low to record this fix. Distance uses accurate GPS fixes only.';
+            _locationMessage = _inaccurateFixMessage;
             return;
           }
 
@@ -198,6 +230,7 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
           }
 
           _recordedGpsPoints.add(recordedPoint);
+          _updateNavigation(recordedPoint);
           _previousDistancePoint = recordedPoint;
           _trackedLatLngs.add(recordedPoint.toLatLng());
           _lastAcceptedGpsAt = recordedPoint.timestamp;
@@ -208,6 +241,13 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
         unawaited(_handleGpsStreamError());
       },
     );
+  }
+
+  void _updateNavigation(RecordedPoint fix) {
+    _navigationFix = fix;
+    _heading.update(fix);
+    _progress?.update(fix.toLatLng());
+    _eta.add(fix);
   }
 
   Future<void> _handleGpsStreamError() async {
@@ -245,7 +285,7 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
   }
 
   void _togglePause() {
-    if (_isFinished) return;
+    if (!_hasStarted || _isFinished) return;
     final wasPaused = _isPaused;
     if (_isPaused) {
       _activeStopwatch.start();
@@ -255,6 +295,8 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     setState(() {
       _isPaused = !_isPaused;
       _previousDistancePoint = null;
+      _heading.resetMovement();
+      _eta.clear();
     });
     if (wasPaused) unawaited(_startGpsStream());
   }
@@ -263,6 +305,7 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed ||
         state == AppLifecycleState.inactive ||
+        !_hasStarted ||
         _isPaused ||
         _isFinished) {
       return;
@@ -271,35 +314,27 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     setState(() {
       _isPaused = true;
       _previousDistancePoint = null;
-      _locationMessage =
-          'Recording paused because Karipa left the foreground. Background tracking is not supported; resume manually when the app is open.';
+      _heading.resetMovement();
+      _eta.clear();
+      _locationMessage = _backgroundPauseMessage;
     });
   }
 
   Future<void> _confirmFinishActivity() async {
     if (_isFinished) return;
+    if (!_hasStarted) {
+      Navigator.maybePop(context);
+      return;
+    }
     final shouldFinish = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Finish Activity?'),
-        content: const Text(
-          'Finish recording and review your actual GPS metrics? The activity will not be saved until you choose Save.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Continue Activity'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: KaripaPalette.coral,
-              foregroundColor: KaripaPalette.midnight,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Finish Activity'),
-          ),
-        ],
+      builder: (_) => const ActivityConfirmationDialog(
+        title: 'Finish recording?',
+        message:
+            'Your recording will stop. You can review the activity before saving it.',
+        cancelLabel: 'Back to activity',
+        confirmLabel: 'Finish & review',
       ),
     );
 
@@ -368,388 +403,10 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     _timer?.cancel();
     _locationSubscription?.cancel();
     _gpsFreshnessTimer?.cancel();
+    _metricTick.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final units = context.watch<UnitPreferences>();
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) async {
-        if (didPop) {
-          return;
-        }
-        await _confirmFinishActivity();
-      },
-      child: Scaffold(
-        backgroundColor:
-            Theme.of(context).colorScheme.surface, // Sleek dark tracking UI
-        body: SafeArea(
-          child: Column(
-            children: [
-              // Header bar
-              Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: _isPaused
-                                ? Theme.of(context).colorScheme.surfaceContainer
-                                : Theme.of(context)
-                                    .colorScheme
-                                    .surfaceContainer,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            _isPaused ? 'PAUSED' : 'TRACKING LIVE',
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.onSurface,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.8,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          widget.activity.toUpperCase(),
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.onSurface,
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ],
-                    ),
-                    IconButton(
-                      icon: Icon(Icons.close,
-                          color: Theme.of(context).colorScheme.onSurface),
-                      onPressed: _confirmFinishActivity,
-                    ),
-                  ],
-                ),
-              ),
-
-              // Interactive live Map
-              Expanded(
-                flex: 5,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
-                    child: RouteMapWidget(
-                      routePoints: widget.route?.coordinates ?? const [],
-                      trackedPoints: _trackedLatLngs,
-                      currentLocation: _currentPosition,
-                      interactive: true,
-                      initialZoom: 15.5,
-                    ),
-                  ),
-                ),
-              ),
-
-              if (_locationMessage != null || _profileWeightKg == null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_locationMessage != null)
-                        Text(
-                          _locationMessage!,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      if (_estimatedGrossCalories == null)
-                        Text(
-                          _profileWeightLoadFailed
-                              ? 'Gross calorie estimate unavailable: profile weight could not be loaded. Other activity metrics are unaffected.'
-                              : '${_calorieResult.unavailableReason ?? 'Gross calorie estimate unavailable.'} Other activity metrics are unaffected.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color:
-                                Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-
-              // Tracking Metrics Dashboard
-              Expanded(
-                flex: 6,
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Large Primary Metric Display (Distance & Time)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceAround,
-                        children: [
-                          Column(
-                            children: [
-                              Text(
-                                'RECORDED DISTANCE',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                  letterSpacing: 0.8,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.baseline,
-                                textBaseline: TextBaseline.alphabetic,
-                                children: [
-                                  Text(
-                                    units
-                                        .distanceFromKm(_traveledDistanceKm)
-                                        .toStringAsFixed(2),
-                                    style: TextStyle(
-                                      fontSize: 38,
-                                      fontWeight: FontWeight.bold,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurface,
-                                      letterSpacing: -1.0,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    units.distanceUnit,
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w600,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          Container(
-                              height: 48,
-                              width: 1,
-                              color: Theme.of(context).colorScheme.outline),
-                          Column(
-                            children: [
-                              Text(
-                                'ACTIVE TIME',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                  letterSpacing: 0.8,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                _formattedActiveTime,
-                                style: TextStyle(
-                                  fontSize: 38,
-                                  fontWeight: FontWeight.bold,
-                                  color:
-                                      Theme.of(context).colorScheme.onSurface,
-                                  letterSpacing: -1.0,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Elapsed ${_formatSeconds(_totalElapsedSeconds)}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Secondary Metrics Grid
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _buildDarkMetricCard(
-                              _isCycling ? 'SPEED' : 'PACE',
-                              _formattedPaceOrSpeed,
-                              Icons.speed,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _buildDarkMetricCard(
-                              'EST. GROSS CALORIES · PROVISIONAL',
-                              _estimatedGrossCalories == null
-                                  ? 'Unavailable'
-                                  : '${_estimatedGrossCalories!.toStringAsFixed(0)} kcal',
-                              Icons.local_fire_department,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (!_isFreeRecording) ...[
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _buildDarkMetricCard(
-                                'EST. REMAINING',
-                                'Unavailable',
-                                Icons.flag_outlined,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _buildDarkMetricCard(
-                                'EST. FINISH',
-                                _formattedEta,
-                                Icons.timelapse,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      const Spacer(),
-                      Text(
-                        _isFreeRecording
-                            ? 'Free Recording uses GPS observations only; no route or target distance is used. MET category examples are provisional and await adviser review. Keep Karipa open; background tracking and offline synchronization are not supported.'
-                            : 'Remaining route distance and finish time are unavailable because route progress is not map-matched. MET category examples are provisional and await adviser review. Keep Karipa open; background tracking and offline synchronization are not supported.',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                      const SizedBox(height: 8),
-
-                      // Control Actions (Pause/Resume & Finish)
-                      if (!_isFinished)
-                        Row(
-                          children: [
-                            // Pause / Resume Button
-                            Expanded(
-                              flex: 1,
-                              child: ElevatedButton.icon(
-                                onPressed: _togglePause,
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: _isPaused
-                                      ? KaripaPalette.coral
-                                      : Theme.of(context)
-                                          .colorScheme
-                                          .surfaceContainer,
-                                  foregroundColor: _isPaused
-                                      ? KaripaPalette.midnight
-                                      : Theme.of(context).colorScheme.onSurface,
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 16),
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16)),
-                                ),
-                                icon: Icon(
-                                    _isPaused ? Icons.play_arrow : Icons.pause,
-                                    size: 22),
-                                label: Text(
-                                  _isPaused ? 'Resume' : 'Pause',
-                                  style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-
-                            // Finish Button
-                            Expanded(
-                              flex: 1,
-                              child: ElevatedButton.icon(
-                                onPressed: _confirmFinishActivity,
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: KaripaPalette.coral,
-                                  foregroundColor: KaripaPalette.midnight,
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 16),
-                                  shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(16)),
-                                ),
-                                icon: const Icon(Icons.stop, size: 22),
-                                label: const Text(
-                                  'Finish & Review',
-                                  style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDarkMetricCard(String label, String value, IconData icon) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Theme.of(context).colorScheme.outline),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon,
-                  size: 14, color: Theme.of(context).colorScheme.onSurface),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  letterSpacing: 0.6,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: Theme.of(context).colorScheme.onSurface,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _buildRecordingScreen(context);
 }

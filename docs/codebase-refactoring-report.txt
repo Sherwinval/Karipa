@@ -1,0 +1,195 @@
+KARIPA source modularization report
+Date: 2026-12-02 (Asia/Taipei)
+
+Scope and audit
+
+The initial worktree was clean. The repository was scanned for application,
+utility, test, script, native, web, and AI source files, including hidden paths.
+Counts are physical lines (including comments and blank lines), so the audit
+conservatively includes files that might have fewer executable lines.
+Dependencies, virtual environments, generated Dart files, build outputs,
+lockfiles, and database migrations were excluded from refactoring.
+
+The audit was presented before editing. These were the only eligible files
+with 700 or more lines:
+
+Original path                                            Before  After
+backend/src/services/groqService.ts                        1002    271
+mobile/lib/screens/route_planning_screen.dart              1035    288
+mobile/lib/screens/profile_screen.dart                      985    353
+mobile/lib/screens/active_tracking_screen.dart              909    389
+
+The initial recommended boundaries were implemented:
+- Groq: public orchestration, transport/retries/metrics/errors, structured
+  response schemas, shared contracts, and prompts/activity history helpers.
+- Planning: state/generation, screen composition/preferences/actions,
+  distance selection presentation, and slider layout/painting.
+- Profile: persistence/lifecycle state, account/preferences presentation,
+  measurement editing presentation, and private widgets/name dialog.
+- Tracking: GPS/timers/activity lifecycle, recording presentation, and
+  private responsive recording widgets.
+
+routingService.ts was inspected first as requested. This checkout contains
+592 lines, not approximately 1,500. It was left unchanged because it does not
+meet the 700-line threshold. Routing regression and live API tests were run.
+No eligible Python/AI file or other source file reached the threshold.
+
+Final modules and responsibilities
+
+All backend paths below are relative to backend/src/services/:
+
+groqService.ts       271 lines  Public compatibility boundary and AI operation
+                               orchestration, candidate ID/reason validation,
+                               health check and ranking compatibility helper.
+groqClient.ts        271 lines  Configuration, HTTP requests, timeout/retry
+                               behavior, usage metrics and error mapping.
+groqSchemas.ts       237 lines  Provider JSON schemas, Zod validation and
+                               parsing of model JSON responses.
+groqPrompts.ts       136 lines  System instruction, history-based prompts,
+                               input sanitization and measured weekly totals.
+groqTypes.ts         102 lines  Shared request, candidate and result contracts.
+
+All Flutter paths below are relative to mobile/lib/screens/:
+
+route_planning_screen.dart    288 lines  Screen state, distance rules, service
+                                        calls, generation and navigation.
+route_planning_view.dart      237 lines  Scaffold, generation action,
+                                        preferences and error presentation.
+route_planning_distance.dart  168 lines  Presets, custom-distance input,
+                                        selected distance and time estimate.
+route_planning_slider.dart    341 lines  Slider layout, responsive labels,
+                                        accessibility and track/tick painting.
+
+profile_screen.dart          353 lines  Profile loading/saving, refresh timer,
+                                        controllers, edit actions and validation.
+profile_view.dart            282 lines  Account header, navigation, preferences,
+                                        theme controls and logout presentation.
+profile_measurements.dart    191 lines  Measurement form, loading/error/summary
+                                        states and save/cancel controls.
+profile_widgets.dart         175 lines  Profile surfaces, summary/disclosure
+                                        widgets and edit-name dialog.
+
+active_tracking_screen.dart  389 lines  GPS subscription, timers, lifecycle,
+                                        recording calculations and navigation.
+active_tracking_view.dart    286 lines  Map/screen composition, GPS status,
+                                        metrics and recording action styling.
+active_tracking_widgets.dart 247 lines  Responsive header, layout, controls,
+                                        metrics and disclosure widgets.
+
+The 12 newly extracted modules are the entries above other than the four
+original files. Small modules remain below 300 lines where the responsibility
+is naturally smaller; unrelated code was not added to reach a size target.
+No refactored file exceeds 500 lines.
+
+Flutter implementation choice
+
+Presentation is organized in private Dart library parts and extensions.
+These are screen-specific modules, not new public APIs or independent state
+owners. This preserves private access, existing BuildContext use, widget-tree
+shape, controller identity, subscriptions and timer ownership. Original widget
+classes remain private. Inline state-changing callbacks were moved into named
+methods on the original State with their existing operations and ordering.
+The parts intentionally remain coupled to their owning screen; they are not
+intended as reusable standalone screens or a state-management migration.
+
+Unchanged source files still above 500 lines
+
+backend/src/services/routingService.ts                  592
+backend/src/tests/routingService.test.ts                513
+mobile/lib/services/api_service.dart                    537
+mobile/lib/screens/activity_complete_screen.dart        586
+
+These files were below the requested 700-line threshold and were not
+refactored. The 500-line limit is satisfied for every file in this refactor.
+The final repository scan found no eligible source file at 700 or more lines.
+
+Validation actually performed
+
+Backend setup and compilation:
+- Initial build/test attempts could not run: PowerShell blocked npm.ps1,
+  then npm.cmd reported missing tsc/vitest because node_modules was absent.
+- npm.cmd ci --ignore-scripts restored the existing locked dependencies.
+  No dependency or lockfile changes were made.
+- npm.cmd run prisma:generate generated the client locally. No schema edits
+  or migrations were performed.
+- npm.cmd run build passed after extraction.
+- npm.cmd exec -- tsc --noEmit passed again after final source changes.
+- No backend lint script is configured.
+
+Backend tests:
+- Existing non-live-API tests: 77 passed, 1 explicitly opt-in database test
+  skipped. This includes all 25 routingService tests and 7 Groq tests.
+- Added backend/src/tests/groqCompatibility.test.ts with 8 passing cases:
+  recommendation contract/sanitization, measured weekly statistics including
+  date boundaries and missing values, three invalid scale cases, valid scale
+  handling, public error identity/malformed JSON, and disabled health/metrics.
+- The same 8 new cases were executed against a temporary copy of the original
+  Groq implementation; all passed. Temporary baseline files were removed.
+- Live API tests first failed under restricted networking. With network
+  access, all 12 passed, including registration/login, real route generation,
+  saved routes, activity CRUD and fixture cleanup.
+- Final combined npm.cmd test: 96 passed, 1 skipped, 1 failed. The failure was
+  the activity CRUD live test exceeding its existing 5,000 ms timeout.
+- A targeted retry of that unchanged API suite passed all 12 tests again;
+  activity CRUD took approximately 4.7 seconds. The intermittent timeout
+  remains a documented limitation; tests and timeout settings were not weakened.
+- npm.cmd run test:dev-tunnel: all 10 tests passed.
+- The opt-in password-recovery database test was not enabled.
+
+Structural/API checks:
+- Compared all 50 original Groq top-level declarations with the extracted
+  declarations using the TypeScript syntax printer, ignoring export modifiers
+  and comments only. Bodies, constants, schemas, prompts and types matched;
+  there were no missing or duplicated declarations.
+- Resolved the service's re-exports through the TypeScript checker: all 21
+  original public exports, including types and the error class, are preserved.
+- Scanned 36 backend TypeScript and 56 mobile Dart source files for local
+  imports: no missing local targets or import cycles. Dart parts are members
+  of the owning library, not separate importing libraries.
+- Compared the original state/lifecycle/business-logic prefixes of all three
+  screens using lexical tokens: unchanged, apart from formatting and new part
+  directives. Presentation and the named callback extractions were reviewed.
+
+Flutter:
+- Used the installed SDK and existing resolved packages; no package upgrades.
+- flutter analyze --no-pub before and after extraction: the same 12 info-level
+  lints in activity_selection_screen.dart, login_screen.dart,
+  ready_to_start_screen.dart and register_screen.dart. No new errors/warnings.
+  Analysis exits nonzero because of these existing informational findings.
+- Full flutter test --no-pub --reporter expanded before and after: 271 passed,
+  4 skipped, 38 failed in both runs. Compared the failing test names: identical,
+  all in route_browsing_layout_test.dart. Existing failures include overflow
+  and missing expected 'Route details' content. They were not changed here.
+- Tests covering the changed planning/profile/tracking screens passed as part
+  of those runs, including small/landscape layouts, enlarged text, themes,
+  custom distances, profile display/editing and recording lifecycle behavior.
+- dart format --output=none --set-exit-if-changed lib test was run read-only.
+  Existing formatting differences outside this task were left alone.
+- Formatted only the 11 changed/new Dart files. The final targeted read-only
+  formatting check passed: 11 files, 0 changes.
+- flutter build apk --debug --no-pub produced
+  mobile/build/app/outputs/flutter-apk/app-debug.apk.
+  An incremental confirmation build explicitly captured exit code 0.
+  The SDK reports existing Kotlin plugin/Android SDK XML version warnings.
+- No iOS build, emulator/device interaction, TalkBack or VoiceOver testing
+  was performed. Widget tests and APK compilation do not establish all device
+  behavior or live GPS behavior.
+
+Review and limitations
+
+git diff --check passed. Tracked and untracked source changes were reviewed.
+No staged changes, database schema/migration changes, dependency changes,
+mobile service/model changes, native configuration changes or .env edits were
+introduced. Tracked backend build output refreshed by tsc was restored to its
+initial state; newly generated backend build files were removed from the change
+set. Run the normal backend build before running the compiled server.
+
+There are no intentional changes to business logic, API contracts, distance
+tolerances, route algorithms, ranking, cancellation, polling or UI behavior.
+Behavior preservation is supported by declaration comparisons, regression
+tests, unchanged Flutter baseline failures, live API passes and compilation.
+It is not a claim that every possible runtime path has been exercised.
+
+Remaining issues are the existing Flutter lints/route-browsing failures, the
+intermittent live API timeout, SDK warnings, and the unexecuted opt-in/device
+checks described above. No requested oversized source file remains unhandled.

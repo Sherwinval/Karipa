@@ -24,12 +24,6 @@ mobile/pubspec.lock
 mobile/.idea/
 mobile/.vscode/
 
-# Python
-ai/.venv/
-ai/__pycache__/
-ai/.pytest_cache/
-*.pyc
-
 # PostgreSQL
 database/data/
 

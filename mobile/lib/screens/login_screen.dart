@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../theme/design_tokens.dart';
 import '../widgets/karipa_auth_layout.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
@@ -181,26 +180,33 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 28),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton(
+                  onPressed: _isLoading
+                      ? null
+                      : () => Navigator.pushNamed(context, '/forgot_password'),
+                  child: const Text('Forgot password?'),
+                ),
+              ),
+              const SizedBox(height: 12),
 
               // Login Button
               ElevatedButton(
                 onPressed: _isLoading ? null : _handleLogin,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: KaripaPalette.orange,
-                  foregroundColor: KaripaPalette.navy,
                   minimumSize: const Size.fromHeight(54),
-                  side: const BorderSide(color: KaripaPalette.navy),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14)),
                   elevation: 0,
                 ),
                 child: _isLoading
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 22,
                         height: 22,
                         child: CircularProgressIndicator(
-                            color: KaripaPalette.navy, strokeWidth: 2.5),
+                            color: Theme.of(context).disabledColor,
+                            strokeWidth: 2.5),
                       )
                     : const Text(
                         'Sign In',
@@ -240,23 +246,15 @@ class _LoginScreenState extends State<LoginScreen> {
               // Continue as Guest Button
               OutlinedButton.icon(
                 onPressed: _isLoading ? null : _handleGuestLogin,
-                icon: Icon(Icons.person_outline,
-                    size: 20, color: Theme.of(context).colorScheme.onSurface),
-                label: Text(
+                icon: const Icon(Icons.person_outline, size: 20),
+                label: const Text(
                   'Continue as Guest',
-                  style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.onSurface),
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                 ),
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size.fromHeight(52),
-                  side: BorderSide(
-                      color: Theme.of(context).colorScheme.outline, width: 1.5),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14)),
-                  backgroundColor:
-                      Theme.of(context).colorScheme.surfaceContainer,
                 ),
               ),
               const SizedBox(height: 20),
@@ -272,11 +270,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   TextButton(
                     onPressed: () => Navigator.pushNamed(context, '/register'),
-                    child: Text(
+                    child: const Text(
                       'Register now',
-                      style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurface,
-                          fontWeight: FontWeight.bold),
+                      style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                   ),
                 ],

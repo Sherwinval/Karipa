@@ -19,6 +19,9 @@ class PathRoute {
   final String matchLabel;
   final String reasoning;
   final String? preferenceNotice;
+  final String? generationNote;
+  final String? distanceInsight;
+  final String? overallInsight;
   final List<LatLng> coordinates;
   final Map<String, dynamic> features;
   final Map<String, dynamic> rawJson;
@@ -42,6 +45,9 @@ class PathRoute {
     required this.matchLabel,
     required this.reasoning,
     this.preferenceNotice,
+    this.generationNote,
+    this.distanceInsight,
+    this.overallInsight,
     required this.coordinates,
     required this.features,
     required this.rawJson,
@@ -88,11 +94,38 @@ class PathRoute {
       matchLabel: json['matchLabel'] ?? 'Recommended',
       reasoning: json['reasoning'] ?? 'Optimal for activity',
       preferenceNotice: json['preferenceNotice'] as String?,
+      generationNote: json['generationNote'] as String?,
+      distanceInsight: json['distanceInsight'] as String?,
+      overallInsight: (json['overallInsight'] ??
+          json['comparisonInsight'] ??
+          json['distanceInsight']) as String?,
       coordinates: coords,
       features: (json['features'] as Map<String, dynamic>?) ?? {},
       rawJson: json,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+        ...rawJson,
+        'id': id,
+        'name': name,
+        'activityType': activityType,
+        'distanceKm': distanceKm,
+        'durationSeconds': durationSeconds,
+        'score': score,
+        'rankingSource': rankingSource,
+        'rank': rank,
+        'isTopRecommendation': isTopRecommendation,
+        'reasoning': reasoning,
+        if (overallInsight != null) 'overallInsight': overallInsight,
+        if (targetDistanceKm > 0) 'targetDistanceKm': targetDistanceKm,
+        'features': features,
+        'geometry': {
+          'type': 'LineString',
+          'coordinates':
+              coordinates.map((p) => [p.longitude, p.latitude]).toList(),
+        },
+      };
 
   String get formattedDuration {
     final mins = durationSeconds ~/ 60;
@@ -101,4 +134,7 @@ class PathRoute {
     final remMins = mins % 60;
     return '${hrs}h ${remMins}m';
   }
+
+  bool get usesAiComparison =>
+      rankingSource == 'groq' || rankingSource == 'ai_assisted';
 }

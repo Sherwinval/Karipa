@@ -13,6 +13,6 @@ export function getWeeklyLeaderboardPeriod(now = new Date()) {
 
   return {
     periodStart: new Date(sundayMidnightManilaUtc - MANILA_UTC_OFFSET_MS),
-    periodEnd: now,
+    periodEnd: new Date(sundayMidnightManilaUtc - MANILA_UTC_OFFSET_MS + 7 * MILLISECONDS_PER_DAY),
   };
 }

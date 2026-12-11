@@ -1,6 +1,6 @@
 # Local PostgreSQL Setup
 
-Karipa uses PostgreSQL installed directly on the development machine. Docker is not required.
+Karipa uses PostgreSQL 16 with PostGIS installed directly on the development machine.
 
 ## Required configuration
 

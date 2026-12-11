@@ -7,7 +7,7 @@ describe('weekly leaderboard calendar period', () => {
     const { periodStart, periodEnd } = getWeeklyLeaderboardPeriod(now);
 
     expect(periodStart.toISOString()).toBe('2026-06-20T16:00:00.000Z');
-    expect(periodEnd).toBe(now);
+    expect(periodEnd.toISOString()).toBe('2026-06-27T16:00:00.000Z');
   });
 
   it('resets at the Sunday midnight Philippine-time boundary', () => {
@@ -24,5 +24,20 @@ describe('weekly leaderboard calendar period', () => {
     expect(atReset.periodStart.toISOString()).toBe(
       '2026-06-20T16:00:00.000Z',
     );
+    expect(justBeforeReset.periodEnd).toEqual(atReset.periodStart);
+    expect(getWeeklyLeaderboardPeriod(new Date('2026-06-20T16:00:01Z')).periodStart)
+      .toEqual(atReset.periodStart);
+  });
+
+  it.each(['UTC', 'America/Los_Angeles', 'Asia/Tokyo'])('ignores the server timezone %s', timezone => {
+    const previous = process.env.TZ;
+    try {
+      process.env.TZ = timezone;
+      expect(getWeeklyLeaderboardPeriod(new Date('2026-12-31T23:59:59Z')).periodStart.toISOString())
+        .toBe('2026-12-26T16:00:00.000Z');
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
   });
 });

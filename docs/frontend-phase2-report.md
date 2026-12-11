@@ -1,8 +1,10 @@
 # Phase 2: Home dashboard
 
+This report records the original Home implementation and validation. See the [approved design system](karipa-design-system.md) for current colors.
+
 ## Implementation
 
-Home now has an editorial greeting/headline, a full-width coral Start activity button, four all-time metrics, and the three most recent activities with dates. Walking, jogging, running and cycling receive equal prominence. Existing MetricTile, KaripaButton, KaripaFeedback, KaripaProgress, SectionHeading, typography and spacing tokens are reused. Large text switches metric cards to one column and stacks the recent-section action. Navigation labels honor text scaling.
+Home now has an editorial greeting/headline, a full-width Start activity button, four all-time metrics, and the three most recent activities with dates. Walking, jogging, running and cycling receive equal prominence. Existing MetricTile, KaripaButton, KaripaFeedback, KaripaProgress, SectionHeading, typography and spacing tokens are reused. Large text switches metric cards to one column and stacks the recent-section action. Navigation labels honor text scaling.
 
 Home retains its authentication source, API fetching, totals, guest fallback, pull-to-refresh, route arguments and existing refresh-on-return behavior. Presentation receives values and callbacks; no new backend functionality or dependencies were added. Fetch errors still fall back to the existing empty state; a distinct error state requires separate functional work.
 

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../theme/design_tokens.dart';
 import '../widgets/karipa_auth_layout.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
@@ -144,15 +143,14 @@ class _OtpScreenState extends State<OtpScreen> {
               onPressed: _isLoading ? null : _verifyOtp,
               style: ElevatedButton.styleFrom(
                 minimumSize: const Size.fromHeight(50),
-                backgroundColor: KaripaPalette.coral,
-                foregroundColor: KaripaPalette.midnight,
               ),
               child: _isLoading
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 24,
                       height: 24,
                       child: CircularProgressIndicator(
-                          color: KaripaPalette.midnight, strokeWidth: 2),
+                          color: Theme.of(context).disabledColor,
+                          strokeWidth: 2),
                     )
                   : const Text('Verify', style: TextStyle(fontSize: 16)),
             ),

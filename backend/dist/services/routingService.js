@@ -1,75 +1,31 @@
-const GOOGLE_ROUTES_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
-const GOOGLE_ROUTE_CANDIDATE_SCALES = [0.75, 1, 1.25];
-export class GoogleRoutesError extends Error {
-    statusCode;
-    providerStatus;
-    constructor(message, statusCode, providerStatus) {
-        super(message);
-        this.statusCode = statusCode;
-        this.providerStatus = providerStatus;
-        this.name = 'GoogleRoutesError';
-    }
-}
-function getMaximumDistanceDeviationKm() {
+import { generateOrsCandidateRoutes } from './openRouteService.js';
+import { generateValhallaCandidateRoutes } from './valhallaCandidates.js';
+import { normalizeCandidate } from './routeCandidate.js';
+import { preferredAccuracyKm, selectAccurateRoutes } from './routeAccuracy.js';
+import { getRoutingConfig } from '../config/routing.js';
+import { RoutingServiceError } from './routingErrors.js';
+import { isValidGeometry, geometryFingerprint, geometriesOverlap } from './routingGeometry.js';
+import { analyzeLoop, isTrueLoop } from './loopMetrics.js';
+export { RoutingServiceError } from './routingErrors.js';
+export function getMaximumDistanceDeviationKm(targetDistanceKm = 0, relaxed = false) {
     const configuredValue = process.env.ROUTE_MAX_DISTANCE_DEVIATION_KM?.trim();
-    if (!configuredValue)
-        return undefined;
+    if (!configuredValue) {
+        return relaxed ? Math.max(1.5, targetDistanceKm * 0.30) : preferredAccuracyKm(targetDistanceKm || 7.5);
+    }
     const maximumDeviationKm = Number(configuredValue);
     if (!Number.isFinite(maximumDeviationKm) || maximumDeviationKm <= 0) {
         throw new Error('ROUTE_MAX_DISTANCE_DEVIATION_KM must be a positive number');
     }
-    return maximumDeviationKm;
-}
-function haversineDistanceKm([lon1, lat1], [lon2, lat2]) {
-    const toRadians = Math.PI / 180;
-    const deltaLat = (lat2 - lat1) * toRadians;
-    const deltaLon = (lon2 - lon1) * toRadians;
-    const a = Math.sin(deltaLat / 2) ** 2 +
-        Math.cos(lat1 * toRadians) * Math.cos(lat2 * toRadians) * Math.sin(deltaLon / 2) ** 2;
-    return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-function isValidGeometry(coordinates) {
-    if (!Array.isArray(coordinates) || coordinates.length < 2)
-        return false;
-    let hasMovement = false;
-    let previous;
-    for (const point of coordinates) {
-        if (!Array.isArray(point) ||
-            point.length < 2 ||
-            typeof point[0] !== 'number' ||
-            typeof point[1] !== 'number' ||
-            !Number.isFinite(point[0]) ||
-            !Number.isFinite(point[1]) ||
-            point[0] < -180 ||
-            point[0] > 180 ||
-            point[1] < -90 ||
-            point[1] > 90) {
-            return false;
-        }
-        const coordinate = [point[0], point[1]];
-        if (previous && haversineDistanceKm(previous, coordinate) > 0)
-            hasMovement = true;
-        previous = coordinate;
-    }
-    return hasMovement;
-}
-function geometryFingerprint(coordinates) {
-    const samples = Array.from({ length: Math.min(12, coordinates.length) }, (_, index) => {
-        const coordinateIndex = Math.round(index * (coordinates.length - 1) / (Math.min(12, coordinates.length) - 1));
-        const [longitude, latitude] = coordinates[coordinateIndex];
-        return `${longitude.toFixed(3)},${latitude.toFixed(3)}`;
-    });
-    const reversed = [...samples].reverse();
-    return samples.join(';') < reversed.join(';') ? samples.join(';') : reversed.join(';');
+    return relaxed ? maximumDeviationKm : Math.min(maximumDeviationKm, preferredAccuracyKm(targetDistanceKm || 7.5));
 }
 /**
  * Treat the routing engine's distance as authoritative; never qualify a route
  * from its requested waypoints or its rounded display distance.
  */
-export function validateAndDeduplicateCandidateRoutes(routes, targetDistanceKm) {
+export function validateAndDeduplicateCandidateRoutes(routes, targetDistanceKm, options = {}) {
     if (!Number.isFinite(targetDistanceKm) || targetDistanceKm <= 0)
         return [];
-    const maximumDistanceDeviationKm = getMaximumDistanceDeviationKm();
+    const maximumDistanceDeviationKm = getMaximumDistanceDeviationKm(targetDistanceKm);
     const seenGeometries = new Set();
     const seenIds = new Set();
     const validRoutes = [];
@@ -83,6 +39,7 @@ export function validateAndDeduplicateCandidateRoutes(routes, targetDistanceKm) 
         const distanceMeters = route.distanceMeters;
         if (!Number.isFinite(distanceMeters) ||
             distanceMeters <= 0 ||
+            !Number.isFinite(route.durationSeconds) || route.durationSeconds <= 0 ||
             !route.geometry ||
             route.geometry.type !== 'LineString' ||
             !isValidGeometry(route.geometry.coordinates)) {
@@ -90,11 +47,12 @@ export function validateAndDeduplicateCandidateRoutes(routes, targetDistanceKm) 
         }
         const distanceKm = distanceMeters / 1000;
         const distanceDeltaKm = Math.abs(distanceKm - targetDistanceKm);
-        if (maximumDistanceDeviationKm !== undefined &&
-            distanceDeltaKm > maximumDistanceDeviationKm)
+        if (options.enforceDistanceTolerance === true &&
+            maximumDistanceDeviationKm !== undefined &&
+            distanceDeltaKm > maximumDistanceDeviationKm + 1e-9)
             continue;
         const fingerprint = geometryFingerprint(route.geometry.coordinates);
-        if (seenGeometries.has(fingerprint))
+        if (seenGeometries.has(fingerprint) || validRoutes.some(other => geometriesOverlap(other.geometry.coordinates, route.geometry.coordinates)))
             continue;
         seenGeometries.add(fingerprint);
         seenIds.add(route.id);
@@ -124,186 +82,131 @@ export function validateAndDeduplicateCandidateRoutes(routes, targetDistanceKm) 
     }
     return validRoutes;
 }
-function getOsrmProfile(activity) {
-    switch (activity.toLowerCase()) {
-        case 'cycling':
-            return 'bike';
-        case 'walking':
-        case 'jogging':
-        case 'running':
-        default:
-            return 'foot';
-    }
-}
+// ---------------------------------------------------------------------------
+// Loop enforcement (only active when preferences.preferLoop is true)
+// ---------------------------------------------------------------------------
+const LOOP_FALLBACK_NOTE = 'No closed loop was found nearby; this route is not a true loop and may retrace part of its path.';
 /**
- * Calculates a destination coordinate given start point, distance (km), and bearing (degrees).
+ * Measure the route ourselves instead of trusting the provider's isLoop flag:
+ * an out-and-back route also starts and ends at the same point. The measured
+ * retrace share is merged into backtrackingRatio (the larger value wins), so
+ * the existing ranking and accuracy checks see the real number.
  */
-function destinationPoint(lat, lon, distanceKm, bearingDeg) {
-    const R = 6371; // Earth radius in km
-    const rad = Math.PI / 180;
-    const lat1 = lat * rad;
-    const lon1 = lon * rad;
-    const brng = bearingDeg * rad;
-    const lat2 = Math.asin(Math.sin(lat1) * Math.cos(distanceKm / R) +
-        Math.cos(lat1) * Math.sin(distanceKm / R) * Math.cos(brng));
-    const lon2 = lon1 + Math.atan2(Math.sin(brng) * Math.sin(distanceKm / R) * Math.cos(lat1), Math.cos(distanceKm / R) - Math.sin(lat1) * Math.sin(lat2));
-    return [lat2 / rad, lon2 / rad];
-}
-function googleTravelMode(activity) {
-    return activity.toLowerCase() === 'cycling' ? 'BICYCLE' : 'WALK';
-}
-function decodeGooglePolyline(encoded) {
-    const coordinates = [];
-    let index = 0;
-    let latitude = 0;
-    let longitude = 0;
-    while (index < encoded.length) {
-        const deltas = [];
-        for (let axis = 0; axis < 2; axis++) {
-            let result = 0;
-            let shift = 0;
-            let byte;
-            do {
-                if (index >= encoded.length || shift > 30) {
-                    throw new Error('Google Routes API returned malformed route geometry');
-                }
-                byte = encoded.charCodeAt(index++) - 63;
-                if (byte < 0 || byte > 0x3f) {
-                    throw new Error('Google Routes API returned malformed route geometry');
-                }
-                result |= (byte & 0x1f) << shift;
-                shift += 5;
-            } while (byte >= 0x20);
-            deltas.push((result & 1) ? ~(result >> 1) : result >> 1);
-        }
-        latitude += deltas[0];
-        longitude += deltas[1];
-        coordinates.push([longitude / 1e5, latitude / 1e5]);
-    }
-    return coordinates;
-}
-function toWaypoint([latitude, longitude]) {
+function annotateLoopMetrics(route) {
+    const coordinates = route.geometry?.coordinates;
+    if (!Array.isArray(coordinates) || coordinates.length < 2)
+        return route;
+    const metrics = analyzeLoop(coordinates);
+    const features = route.features ?? {};
+    const backtrackingRatio = Math.max(features.backtrackingRatio ?? 0, metrics.retraceRatio);
     return {
-        location: {
-            latLng: { latitude, longitude },
+        ...route,
+        features: {
+            ...features,
+            isClosedLoop: isTrueLoop(metrics),
+            closureMeters: metrics.closureMeters,
+            retraceRatio: metrics.retraceRatio,
+            backtrackingRatio,
         },
+        ...(route.preferenceMetadata ? { preferenceMetadata: { ...route.preferenceMetadata, backtrackingRatio } } : {}),
     };
 }
-async function callGoogleRoutes(activity, coordinates) {
-    const apiKey = process.env.GOOGLE_MAPS_ROUTES_API_KEY?.trim();
-    if (!apiKey) {
-        throw new GoogleRoutesError('Google Maps Routes API is not configured. Add GOOGLE_MAPS_ROUTES_API_KEY to the backend environment.', 503, 'MISSING_API_KEY');
-    }
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-    let response;
-    try {
-        response = await fetch(GOOGLE_ROUTES_URL, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-Goog-Api-Key': apiKey,
-                'X-Goog-FieldMask': 'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline',
-            },
-            body: JSON.stringify({
-                origin: toWaypoint(coordinates[0]),
-                destination: toWaypoint(coordinates[coordinates.length - 1]),
-                intermediates: coordinates.slice(1, -1).map(toWaypoint),
-                travelMode: googleTravelMode(activity),
-                polylineQuality: 'HIGH_QUALITY',
-                polylineEncoding: 'ENCODED_POLYLINE',
-                units: 'METRIC',
-                languageCode: 'en',
-            }),
-            signal: controller.signal,
-        });
-    }
-    catch (error) {
-        if (error instanceof Error && error.name === 'AbortError') {
-            throw new GoogleRoutesError('Google Maps Routes API timed out. Retry route planning.', 504, 'TIMEOUT');
-        }
-        throw new GoogleRoutesError('Could not connect to Google Maps Routes API.', 503, 'NETWORK_ERROR');
-    }
-    finally {
-        clearTimeout(timeout);
-    }
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-        const status = payload.error?.status ?? 'PROVIDER_ERROR';
-        const message = status === 'ROUTE_NOT_FOUND'
-            ? `Google Maps has no ${googleTravelMode(activity) === 'BICYCLE' ? 'cycling' : 'walking'} route available for this area.`
-            : 'Google Maps Routes API could not generate a route. Check the API key, enabled APIs, billing, and coverage.';
-        throw new GoogleRoutesError(message, response.status, status);
-    }
-    const route = payload.routes?.[0];
-    const encodedPolyline = route?.polyline?.encodedPolyline;
-    if (!route || !Number.isFinite(route.distanceMeters) || !encodedPolyline)
-        return null;
-    const durationSeconds = Number.parseFloat(route.duration ?? '');
-    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
-        throw new Error('Google Routes API returned an invalid route duration');
-    }
+/** Used only when no real loop exists: never present these routes as loops. */
+function markAsNotLoop(route) {
     return {
-        distanceMeters: route.distanceMeters,
-        durationSeconds,
-        coordinates: decodeGooglePolyline(encodedPolyline),
+        ...route,
+        features: { ...route.features, isLoop: false, isClosedLoop: false },
+        generationNote: [route.generationNote, LOOP_FALLBACK_NOTE].filter(Boolean).join(' '),
+        ...(route.preferenceMetadata ? { preferenceMetadata: { ...route.preferenceMetadata, isLoop: false } } : {}),
     };
 }
-export async function generateCandidateRoutes(activity, targetDistanceKm, preferences, startLocation) {
-    const start = [startLocation.latitude, startLocation.longitude];
-    const constructionScales = GOOGLE_ROUTE_CANDIDATE_SCALES;
-    const candidateConfigs = constructionScales.flatMap((scale) => {
-        const constructionDistanceKm = targetDistanceKm * scale;
-        const loopRadiusKm = Math.max(0.1, constructionDistanceKm / (2 * Math.PI));
-        const outAndBackRadiusKm = Math.max(0.15, (constructionDistanceKm / 2) * 0.9);
-        const p1 = destinationPoint(...start, loopRadiusKm, 30);
-        const p2 = destinationPoint(...start, loopRadiusKm, 150);
-        const p3 = destinationPoint(...start, loopRadiusKm, 270);
-        const w1 = destinationPoint(...start, outAndBackRadiusKm, 45);
-        return [
-            { name: 'Generated loop', coords: [start, p1, p2, p3, start], isLoop: true },
-            { name: 'Generated out-and-back', coords: [start, w1, start], isLoop: false },
-        ].map((candidate) => ({
-            ...candidate,
-            name: `Google Maps ${candidate.name} (${scale}x)`,
-        }));
-    });
-    const results = await Promise.allSettled(candidateConfigs.map(async (config) => ({
-        config,
-        route: await callGoogleRoutes(activity, config.coords),
-    })));
-    const successfulResults = results.flatMap((result) => result.status === 'fulfilled' && result.value.route ? [result.value] : []);
-    const failures = results.filter((result) => result.status === 'rejected');
-    if (successfulResults.length > 0 && failures.length > 0) {
-        console.warn(`Google Maps returned ${successfulResults.length} candidates; ${failures.length} candidate requests failed.`);
+/** Closed loops first, least retracing first; everything else after them. */
+function loopOrder(route) {
+    return (route.features.isClosedLoop ? 0 : 1) + (route.features.retraceRatio ?? 1);
+}
+/** ORS always runs; optional preference costing cannot prevent baseline routing. */
+export async function generateCandidateRoutes(activity, targetDistanceKm, preferences, startLocation, options = {}) {
+    const config = getRoutingConfig();
+    const deadlineAt = options.deadlineAt ?? Date.now() + 12000;
+    const wantsLoop = preferences.preferLoop === true;
+    const accuracyKm = preferredAccuracyKm(targetDistanceKm);
+    const args = [activity, targetDistanceKm, preferences, startLocation];
+    // With loop preference off, behavior is unchanged from before.
+    const prepare = (route) => {
+        const normalized = normalizeCandidate(route, targetDistanceKm);
+        return wantsLoop ? annotateLoopMetrics(normalized) : normalized;
+    };
+    const buildPool = (routes) => validateAndDeduplicateCandidateRoutes(
+    // Best loops go first so deduplication never discards one in favor of a retracing route.
+    wantsLoop ? [...routes].sort((a, b) => loopOrder(a) - loopOrder(b)) : routes, targetDistanceKm);
+    const [primary, supporting] = await Promise.allSettled([
+        generateOrsCandidateRoutes(...args, { deadlineAt: Math.min(deadlineAt, Date.now() + 6500) }),
+        config.valhallaBaseUrl
+            ? generateValhallaCandidateRoutes(...args, { deadlineAt: Math.min(deadlineAt, Date.now() + 3800) })
+            : Promise.resolve([]),
+    ]);
+    if (supporting.status === 'rejected' || (config.valhallaBaseUrl && supporting.value.length === 0)) {
+        console.warn('Valhalla supporting generation unavailable; using ORS routes.');
     }
-    if (successfulResults.length === 0 && failures.length > 0) {
-        throw failures[0].reason;
-    }
-    const candidates = [];
-    for (const { config, route } of successfulResults) {
-        if (route && route.coordinates.length >= 2) {
-            const distanceMeters = route.distanceMeters;
-            const distanceKm = distanceMeters / 1000;
-            const durationSeconds = Math.round(route.durationSeconds);
-            candidates.push({
-                id: `route-${candidates.length + 1}`,
-                name: config.name,
-                activityType: activity,
-                distanceKm,
-                distanceMeters,
-                durationSeconds,
-                geometry: {
-                    type: 'LineString',
-                    coordinates: route.coordinates,
-                },
-                features: {
-                    distanceDeltaKm: Number(Math.abs(distanceKm - targetDistanceKm).toFixed(2)),
-                    isLoop: config.isLoop,
-                    roadTypes: [],
-                },
-            });
+    let pool = buildPool([
+        ...(primary.status === 'fulfilled' ? primary.value.map(route => prepare(route)) : []),
+        ...(supporting.status === 'fulfilled' ? supporting.value.map(route => prepare(route)) : []),
+    ]);
+    if (wantsLoop) {
+        const closedLoopsNearTarget = () => pool.filter(route => route.features.isClosedLoop && route.features.distanceDeltaKm <= accuracyKm).length;
+        // Ask ORS for loops again with different seeds. The old fallback switched loop
+        // preference off, which is how out-and-back routes ended up in the results.
+        if (closedLoopsNearTarget() < 3 && primary.status === 'fulfilled' && Date.now() < deadlineAt) {
+            const retry = await Promise.allSettled([generateOrsCandidateRoutes(activity, targetDistanceKm, preferences, startLocation, {
+                    deadlineAt, seedOffset: 4, passId: 'loop-retry', calibrate: true,
+                })]);
+            if (retry[0].status === 'fulfilled')
+                pool = buildPool([...pool, ...retry[0].value.map(route => prepare(route))]);
+        }
+        // Last resort so the person still gets something; these are flagged below.
+        if (!pool.length && primary.status === 'fulfilled' && Date.now() < deadlineAt) {
+            const relaxed = await Promise.allSettled([generateOrsCandidateRoutes(activity, targetDistanceKm, { ...preferences, preferLoop: false }, startLocation, {
+                    deadlineAt, seedOffset: 8, passId: 'fallback', calibrate: false,
+                })]);
+            if (relaxed[0].status === 'fulfilled')
+                pool = buildPool(relaxed[0].value.map(route => prepare(route)));
         }
     }
-    return validateAndDeduplicateCandidateRoutes(candidates, targetDistanceKm);
+    else {
+        const accurateCount = pool.filter(route => route.features.distanceDeltaKm <= accuracyKm &&
+            (!route.features.isLoop || (route.features.backtrackingRatio ?? 0) <= 0.04)).length;
+        if (accurateCount < 3 && primary.status === 'fulfilled' && Date.now() < deadlineAt) {
+            const extra = await Promise.allSettled([generateOrsCandidateRoutes(activity, targetDistanceKm, { ...preferences, preferLoop: false }, startLocation, {
+                    deadlineAt, seedOffset: 4, passId: 'fallback', calibrate: false,
+                })]);
+            if (extra[0].status === 'fulfilled')
+                pool = buildPool([...pool, ...extra[0].value.map(route => prepare(route))]);
+        }
+    }
+    if (!pool.length) {
+        if (primary.status === 'rejected')
+            throw primary.reason;
+        throw new RoutingServiceError('No route is available on this activity network.', 404, 'ROUTE_NOT_FOUND', 'ors');
+    }
+    // When a loop is requested, only real loops are shown if any exist. Fewer than
+    // three loops is better than padding the list with out-and-back routes.
+    const closedLoops = wantsLoop ? pool.filter(route => route.features.isClosedLoop) : [];
+    let selected = selectAccurateRoutes(closedLoops.length ? closedLoops : pool, targetDistanceKm);
+    if (!selected.length && closedLoops.length)
+        selected = selectAccurateRoutes(pool, targetDistanceKm);
+    // Preserve a usable preference-costed option for comparison when the distance-only
+    // shortlist would otherwise contain five ORS routes.
+    const support = pool.filter(route => route.provider === 'valhalla' &&
+        route.features.distanceDeltaKm <= accuracyKm &&
+        (route.features.backtrackingRatio ?? 0) <= 0.04 &&
+        (!wantsLoop || route.features.isClosedLoop === true))
+        .sort((a, b) => a.features.distanceDeltaKm - b.features.distanceDeltaKm)[0];
+    if (support && !selected.some(route => route.provider === 'valhalla')) {
+        if (selected.length === 5)
+            selected.pop();
+        selected.push(support);
+    }
+    const results = selected.map(route => prepare(route));
+    const noRealLoop = wantsLoop && !results.some(route => route.features.isClosedLoop);
+    return noRealLoop ? results.map(route => markAsNotLoop(route)) : results;
 }

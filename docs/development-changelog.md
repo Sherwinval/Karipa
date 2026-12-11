@@ -9,4 +9,4 @@
 - Replaced the backend PostgreSQL client dependency with Prisma.
 - Added the initial Prisma schema for users, activities, and routes.
 - Added Prisma database health and disposable CRUD verification scripts.
-- Documented local PostgreSQL and PostGIS setup without Docker.
+- Documented local PostgreSQL and PostGIS setup.

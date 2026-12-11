@@ -8,24 +8,25 @@ import 'package:latlong2/latlong.dart';
 import 'models/route_model.dart';
 import 'models/activity_model.dart';
 import 'services/auth_service.dart';
+import 'services/favorite_routes_provider.dart';
+import 'screens/favorites_screen.dart';
 import 'config/api_config.dart';
 
 import 'screens/splash_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/register_screen.dart';
 import 'screens/otp_screen.dart';
-import 'screens/home_screen.dart';
+import 'screens/password_recovery_screen.dart';
+import 'screens/main_navigation_shell.dart';
 import 'screens/activity_selection_screen.dart';
 import 'screens/route_planning_screen.dart';
 import 'screens/recommended_routes_screen.dart';
 import 'screens/route_details_screen.dart';
+import 'screens/route_presentation.dart';
 import 'screens/ready_to_start_screen.dart';
 import 'screens/active_tracking_screen.dart';
 import 'screens/activity_complete_screen.dart';
-import 'screens/activity_history_screen.dart';
 import 'screens/activity_details_screen.dart';
-import 'screens/profile_screen.dart';
-import 'screens/leaderboard_screen.dart';
 import 'theme/app_theme.dart';
 
 import 'services/theme_service.dart';
@@ -38,6 +39,9 @@ void main() {
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => AuthService()),
+        ChangeNotifierProvider(
+            create: (context) =>
+                FavoriteRoutesProvider(context.read<AuthService>())),
         ChangeNotifierProvider(create: (_) => ThemeService()),
         ChangeNotifierProvider(create: (_) => UnitPreferences()),
       ],
@@ -73,17 +77,26 @@ class KaripaApp extends StatelessWidget {
           case '/register':
             return MaterialPageRoute(builder: (_) => const RegisterScreen());
 
+          case '/forgot_password':
+            return MaterialPageRoute(
+                builder: (_) => const PasswordRecoveryScreen());
+
           case '/otp':
             return MaterialPageRoute(
               builder: (_) => OtpScreen(email: args?['email'] ?? ''),
             );
 
           case '/home':
-            return MaterialPageRoute(builder: (_) => const HomeScreen());
+            return MaterialPageRoute(
+                settings: settings,
+                builder: (_) => const MainNavigationShell());
 
           case '/activity_selection':
             return MaterialPageRoute(
                 builder: (_) => const ActivitySelectionScreen());
+
+          case '/favorites':
+            return MaterialPageRoute(builder: (_) => const FavoritesScreen());
 
           case '/route_planning':
             return MaterialPageRoute(
@@ -109,6 +122,8 @@ class KaripaApp extends StatelessWidget {
                 route: args?['route'] as PathRoute,
                 activity: args?['activity'] ?? 'running',
                 currentLocation: args?['currentLocation'] as Position?,
+                displayName: args?['displayName'] as String?,
+                presentation: args?['presentation'] as RoutePresentation?,
               ),
             );
 
@@ -166,7 +181,8 @@ class KaripaApp extends StatelessWidget {
 
           case '/activity_history':
             return MaterialPageRoute(
-                builder: (_) => const ActivityHistoryScreen());
+                settings: settings,
+                builder: (_) => const MainNavigationShell(initialIndex: 2));
 
           case '/activity_details':
             return MaterialPageRoute(
@@ -176,10 +192,14 @@ class KaripaApp extends StatelessWidget {
             );
 
           case '/profile':
-            return MaterialPageRoute(builder: (_) => const ProfileScreen());
+            return MaterialPageRoute(
+                settings: settings,
+                builder: (_) => const MainNavigationShell(initialIndex: 3));
 
           case '/leaderboard':
-            return MaterialPageRoute(builder: (_) => const LeaderboardScreen());
+            return MaterialPageRoute(
+                settings: settings,
+                builder: (_) => const MainNavigationShell(initialIndex: 1));
 
           default:
             return MaterialPageRoute(builder: (_) => const SplashScreen());

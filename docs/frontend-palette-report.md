@@ -1,9 +1,10 @@
 # Frontend palette update — 2026-10-11
 
-## Result
-Light-mode content, cards, forms and dialogs use white (#FFFFFF). Navigation, drawers, sheets and supporting panels use the previous landing-page beige (#E3E0D3). Primary actions retain coral (#FF5A49) with midnight text. Dark mode and its existing toggle remain intact.
+This report records the 2026-10-11 implementation and checks. Use the [approved design system](karipa-design-system.md) for current colors and contrast.
 
-Reusable tokens: KaripaPalette.white, contentBackground and supportingSurface. ColorScheme and component themes supply context-aware foregrounds, boundaries and surfaces. Legacy screen colors now follow those roles. Metric borders retain separation on white. Profile and Planning use Ink for existing decorated list surfaces so interaction feedback remains visible. No layout redesign, copy, route, callback, calculation, service or data change was made.
+## Result
+
+The update consolidated shared surfaces and controls through ColorScheme and component themes and retained the dark-mode toggle. Profile and Planning retained visible interaction feedback on decorated list surfaces. The report covers a color update with existing layout, copy, routes, callbacks, calculations, services, and data.
 
 ## Files changed in this task
 - `mobile/lib/screens/active_tracking_screen.dart`
@@ -26,7 +27,7 @@ Reusable tokens: KaripaPalette.white, contentBackground and supportingSurface. C
 - `mobile/lib/widgets/metric_tile.dart`
 - `mobile/lib/widgets/status_badge.dart`
 - `mobile/test/palette_screens_test.dart`: palette assertions, rendered screen coverage, button contrast and optional review PNGs.
-- `mobile/AGENTS.md`: current authorized color scope.
+- `mobile/AGENTS.md`: the color scope authorized at the time.
 - `mobile/README.md`: report link.
 - `docs/frontend-palette-report.md`: this report.
 
