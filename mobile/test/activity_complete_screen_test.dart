@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:karipa/widgets/green_accent_icon.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:karipa/models/route_model.dart';
@@ -183,6 +184,7 @@ void main() {
     expect(tester.getSize(gpsCard), tester.getSize(durationCard));
     expect(tester.getTopLeft(find.text('12.50')).dy,
         tester.getTopLeft(find.text('10:00')).dy);
+    expect(find.byType(GreenAccentIcon), findsNWidgets(4));
     expect(find.byType(RouteMapWidget), findsNothing);
 
     final save = find.widgetWithText(FilledButton, 'Save activity');

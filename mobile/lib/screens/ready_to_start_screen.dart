@@ -4,7 +4,9 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/route_model.dart';
 import '../services/unit_preferences.dart';
+import '../theme/design_tokens.dart';
 import '../widgets/route_map_widget.dart';
+import 'route_presentation.dart';
 
 class ReadyToStartScreen extends StatelessWidget {
   final PathRoute route;
@@ -22,6 +24,11 @@ class ReadyToStartScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final units = context.watch<UnitPreferences>();
     final scheme = Theme.of(context).colorScheme;
+    final accent =
+        KaripaGreenAccent.activityHero(scheme.surface, scheme.brightness);
+    final hasPlanningLocation = currentLocation != null;
+    final gpsColor =
+        hasPlanningLocation ? scheme.primary : scheme.onSurfaceVariant;
     return Scaffold(
       backgroundColor: scheme.surface,
       appBar: AppBar(
@@ -52,15 +59,13 @@ class ReadyToStartScreen extends StatelessWidget {
                         width: 110,
                         height: 110,
                         decoration: BoxDecoration(
-                          color: scheme.primaryContainer,
+                          color: accent.surface,
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
-                          activity.toLowerCase() == 'cycling'
-                              ? Icons.directions_bike
-                              : Icons.directions_run,
+                          routeActivityIcon(activity),
                           size: 54,
-                          color: scheme.onPrimaryContainer,
+                          color: accent.foreground,
                         ),
                       ),
                     ),
@@ -196,17 +201,19 @@ class ReadyToStartScreen extends StatelessWidget {
                             width: 10,
                             height: 10,
                             decoration: BoxDecoration(
-                              color: scheme.primary,
+                              color: gpsColor,
                               shape: BoxShape.circle,
                             ),
                           ),
                           const SizedBox(width: 10),
                           Flexible(
                             child: Text(
-                              'GPS Signal Acquired • High Accuracy Ready',
+                              hasPlanningLocation
+                                  ? 'Planning location available'
+                                  : 'No GPS position from planning',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                  color: scheme.primary,
+                                  color: gpsColor,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600),
                             ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/design_tokens.dart';
+import 'green_accent_icon.dart';
 import 'karipa_button.dart';
 
 /// Shared presentation for saved and recommended routes; callers own actions.
@@ -66,7 +67,13 @@ class RouteBrowsingCard extends StatelessWidget {
                   child: Text(name, style: theme.textTheme.titleMedium)),
               const SizedBox(height: AppSpacing.xs),
               Row(children: [
-                Icon(activityIcon, size: 20, color: colors.onSurfaceVariant),
+                GreenAccentIcon(
+                  icon: activityIcon,
+                  accent: KaripaGreenAccent.activityIcon(
+                      colors.surfaceContainerLow, colors.brightness),
+                  size: AppSizes.compactIcon,
+                  glyphSize: 16,
+                ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(child: Text(activity, style: supportingStyle)),
                 actions,

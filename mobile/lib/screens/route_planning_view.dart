@@ -107,9 +107,14 @@ extension _RoutePlanningView on _RoutePlanningScreenState {
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.tune,
-                              color: Theme.of(context).colorScheme.onSurface,
-                              size: 22),
+                          GreenAccentIcon(
+                            icon: Icons.tune,
+                            accent: KaripaGreenAccent.supportingIcon(
+                                colorScheme.surfaceContainerLow,
+                                colorScheme.brightness),
+                            size: 22,
+                            glyphSize: 18,
+                          ),
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(

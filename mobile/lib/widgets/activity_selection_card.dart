@@ -66,12 +66,13 @@ class _ActivityIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final accent = KaripaGreenAccent.supportingIcon(
+        scheme.surfaceContainerLow, scheme.brightness);
     return Container(
       width: 40,
       height: 40,
-      decoration:
-          BoxDecoration(color: scheme.secondary, shape: BoxShape.circle),
-      child: Icon(icon, size: 30, color: scheme.onSecondary),
+      decoration: BoxDecoration(color: accent.surface, shape: BoxShape.circle),
+      child: Icon(icon, size: 30, color: accent.foreground),
     );
   }
 }
@@ -117,19 +118,19 @@ class ActivitySelectionIndicator extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final choice = KaripaGreenAccent.secondaryChoice(
+        scheme.surfaceContainerLow, scheme.brightness);
     return ExcludeSemantics(
         child: Container(
             width: 22,
             height: 22,
             decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: selected ? scheme.tertiaryContainer : null,
+                color: selected ? choice.surface : null,
                 border: Border.all(
-                    color: selected
-                        ? scheme.onTertiaryContainer
-                        : scheme.outline)),
+                    color: selected ? choice.foreground : scheme.outline)),
             child: selected
-                ? Icon(Icons.check, size: 16, color: scheme.onTertiaryContainer)
+                ? Icon(Icons.check, size: 16, color: choice.foreground)
                 : null));
   }
 }

@@ -113,7 +113,7 @@ class RouteDetailsScreen extends StatelessWidget {
                     ),
                   const SizedBox(height: AppSpacing.lg),
                   if (selected.isRecommended) ...[
-                    const RouteRecommendationBadge(),
+                    RouteRecommendationBadge(background: colors.surface),
                     const SizedBox(height: AppSpacing.md),
                   ],
                   // Wrap complete metrics rather than squeezing their text into columns.
@@ -140,8 +140,16 @@ class RouteDetailsScreen extends StatelessWidget {
                       style: theme.textTheme.bodyMedium),
                   if (content.reason != null ||
                       content.planningTip != null) ...[
-                    const SizedBox(height: AppSpacing.lg),
+                    if (selected.isRecommended)
+                      Divider(
+                          height: AppSpacing.lg,
+                          thickness: 1,
+                          color: KaripaGreenAccent.decorativeEdge(
+                              colors.surface, colors.brightness))
+                    else
+                      const SizedBox(height: AppSpacing.lg),
                     RouteInsightContentView(
+                      background: colors.surface,
                       heading: selected.isRecommended
                           ? 'Why this route'
                           : 'About this option',

@@ -25,6 +25,8 @@ import 'package:karipa/screens/route_planning_screen.dart';
 import 'package:karipa/screens/ready_to_start_screen.dart';
 import 'package:karipa/screens/recommended_routes_screen.dart';
 import 'package:karipa/screens/activity_complete_screen.dart';
+import 'package:karipa/widgets/karipa_logo.dart';
+import 'package:karipa/widgets/activity_selection_card.dart';
 
 void main() {
   const captureGlass = bool.fromEnvironment('GLASS_CAPTURE');
@@ -179,15 +181,51 @@ void main() {
             expect(find.byType(AlertDialog), findsOneWidget);
           }
           expect(tester.takeException(), isNull);
+          if (entry.key == 'ready') {
+            expect(find.text('No GPS position from planning'), findsOneWidget);
+          }
+          if (entry.key == 'profile' || entry.key == 'tab-profile') {
+            final accountStatus =
+                tester.getTopLeft(find.text('Account status'));
+            expect(tester.getTopLeft(find.text('Activity History')).dx,
+                accountStatus.dx);
+          }
+          if (entry.key == 'selection') {
+            final card = find.byWidgetPredicate(
+                (widget) => widget is ActivitySelectionCard && widget.selected);
+            final scheme = Theme.of(tester.element(card)).colorScheme;
+            final surface = tester.widget<AnimatedContainer>(find.descendant(
+                of: card, matching: find.byType(AnimatedContainer)));
+            final indicator = find.descendant(
+                of: card, matching: find.byType(ActivitySelectionIndicator));
+            final check = tester.widget<Icon>(find.descendant(
+                of: indicator, matching: find.byIcon(Icons.check)));
+            final accent = KaripaGreenAccent.secondaryChoice(
+                scheme.surfaceContainerLow, brightness);
+            expect((surface.decoration as BoxDecoration).border!.top.color,
+                scheme.primary);
+            expect(check.color, accent.foreground);
+          }
           if (entry.key == 'planning') {
             final selected = find.byWidgetPredicate(
                 (widget) => widget is ChoiceChip && widget.selected);
             final label =
                 find.descendant(of: selected, matching: find.byType(Text));
             final context = tester.element(label);
-            expect(DefaultTextStyle.of(context).style.color,
-                Theme.of(context).colorScheme.onTertiaryContainer);
-            expect(tester.widget<ChoiceChip>(selected).showCheckmark, isTrue);
+            final scheme = Theme.of(context).colorScheme;
+            final accent = KaripaGreenAccent.secondaryChoice(
+                scheme.surfaceContainerLow, brightness);
+            final chip = tester.widget<ChoiceChip>(selected);
+            expect(DefaultTextStyle.of(context).style.color, accent.foreground);
+            expect(chip.selectedColor, accent.surface);
+            expect(chip.checkmarkColor, accent.foreground);
+            expect(chip.showCheckmark, isTrue);
+            final luminance = [
+              accent.surface.computeLuminance(),
+              accent.foreground.computeLuminance()
+            ]..sort();
+            expect((luminance.last + 0.05) / (luminance.first + 0.05),
+                greaterThanOrEqualTo(4.5));
           }
           for (final element in find.byType(ElevatedButton).evaluate()) {
             final button = element.widget as ElevatedButton;
@@ -215,11 +253,12 @@ void main() {
               await tester.runAsync(() async {
                 final context = boundary.currentContext!;
                 for (final asset in [
-                  'karipa-logo.png',
-                  'karipa-wordmark.png'
+                  KaripaLogo.symbolAsset,
+                  brightness == Brightness.light
+                      ? KaripaLogo.lightWordmarkAsset
+                      : KaripaLogo.darkWordmarkAsset,
                 ]) {
-                  await precacheImage(
-                      AssetImage('assets/branding/$asset'), context);
+                  await precacheImage(AssetImage(asset), context);
                 }
               });
               await tester.pump();

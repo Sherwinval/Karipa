@@ -4,6 +4,10 @@ part of 'route_planning_screen.dart';
 extension _RoutePlanningDistance on _RoutePlanningScreenState {
   Widget _buildDistanceCard(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final panel = _panelDecoration(context);
+    final choice =
+        KaripaGreenAccent.secondaryChoice(panel.color!, colorScheme.brightness);
+    final chipText = Theme.of(context).chipTheme.labelStyle?.color;
     final hasCustomDistanceInput = _hasCustomDistanceInput;
     final hasInvalidCustomDistance = _hasInvalidCustomDistance;
     final selectedDistanceKm = _customTargetDistanceKm ?? _targetDistanceKm;
@@ -12,14 +16,19 @@ extension _RoutePlanningDistance on _RoutePlanningScreenState {
         : '${selectedDistanceKm.toStringAsFixed(1)} km';
     return Container(
       padding: const EdgeInsets.all(20),
-      decoration: _panelDecoration(context),
+      decoration: panel,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.straighten,
-                  color: Theme.of(context).colorScheme.onSurface, size: 22),
+              GreenAccentIcon(
+                icon: Icons.straighten,
+                accent: KaripaGreenAccent.activityIcon(
+                    panel.color!, colorScheme.brightness),
+                size: 22,
+                glyphSize: 18,
+              ),
               const SizedBox(width: 8),
               Flexible(
                 child: Text(
@@ -67,13 +76,21 @@ extension _RoutePlanningDistance on _RoutePlanningScreenState {
                 label: Text(preset.label),
                 showCheckmark: true,
                 backgroundColor: colorScheme.surface,
+                selectedColor: choice.surface,
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12)),
                 labelStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: Theme.of(context).chipTheme.labelStyle?.color),
+                    color: WidgetStateColor.resolveWith((states) {
+                  if (states.contains(WidgetState.selected) &&
+                      !states.contains(WidgetState.disabled)) {
+                    return choice.foreground;
+                  }
+                  return WidgetStateProperty.resolveAs(chipText, states) ??
+                      colorScheme.onSurface;
+                })),
                 checkmarkColor: _isGenerating
                     ? Theme.of(context).disabledColor
-                    : colorScheme.onTertiaryContainer,
+                    : choice.foreground,
                 selected: !hasInvalidCustomDistance &&
                     selectedDistanceKm == preset.km,
                 onSelected:

@@ -1,5 +1,37 @@
 part of 'profile_screen.dart';
 
+class _ProfileSettingsIcon extends StatelessWidget {
+  const _ProfileSettingsIcon(this.icon);
+
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final accent =
+        KaripaGreenAccent.supportingIcon(scheme.surface, scheme.brightness);
+    const tileSize = AppSizes.icon + AppSpacing.sm;
+    return SizedBox.square(
+      dimension: AppSizes.icon,
+      // Keep the original leading slot so every settings label stays aligned.
+      child: OverflowBox(
+        alignment: AlignmentDirectional.centerStart,
+        minWidth: tileSize,
+        maxWidth: tileSize,
+        minHeight: tileSize,
+        maxHeight: tileSize,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: accent.surface,
+            borderRadius: BorderRadius.circular(AppRadii.control),
+          ),
+          child: Icon(icon, size: AppSizes.icon, color: accent.foreground),
+        ),
+      ),
+    );
+  }
+}
+
 class _MeasurementSummary extends StatelessWidget {
   const _MeasurementSummary({required this.height, required this.weight});
   final String height;

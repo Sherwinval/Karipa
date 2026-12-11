@@ -35,6 +35,59 @@ abstract final class KaripaLightSurfaces {
       KaripaPalette.lightOutline.withValues(alpha: 0.30);
 }
 
+/// Scoped accents on top of existing surfaces. These are presentation roles.
+@immutable
+class KaripaGreenAccent {
+  const KaripaGreenAccent._(this.surface, this.foreground);
+
+  factory KaripaGreenAccent.activityIcon(Color background, Brightness mode) =>
+      KaripaGreenAccent._over(
+          background, mode, KaripaPalette.softOlive, 1, 0.30);
+
+  factory KaripaGreenAccent.secondaryChoice(
+          Color background, Brightness mode) =>
+      KaripaGreenAccent._over(
+          background, mode, KaripaPalette.softOlive, 1, 0.28);
+
+  factory KaripaGreenAccent.supportingIcon(Color background, Brightness mode) =>
+      KaripaGreenAccent._over(
+          background, mode, KaripaPalette.sageGreen, 0.36, 0.32);
+
+  factory KaripaGreenAccent.recommendation(Color background, Brightness mode) =>
+      KaripaGreenAccent._over(
+          background, mode, KaripaPalette.softOlive, 1, 0.28);
+
+  factory KaripaGreenAccent.activityHero(Color background, Brightness mode) =>
+      KaripaGreenAccent._over(
+          background, mode, KaripaPalette.softOlive, 0.46, 0.24);
+
+  static Color decorativeEdge(Color background, Brightness mode) =>
+      Color.alphaBlend(
+        KaripaPalette.sageGreen
+            .withValues(alpha: mode == Brightness.dark ? 0.59 : 0.67),
+        background,
+      );
+
+  factory KaripaGreenAccent._over(Color background, Brightness brightness,
+      Color tint, double lightOpacity, double darkOpacity) {
+    final dark = brightness == Brightness.dark;
+    return KaripaGreenAccent._(
+      Color.alphaBlend(
+          tint.withValues(alpha: dark ? darkOpacity : lightOpacity),
+          background),
+      dark ? KaripaPalette.paleBlue : KaripaPalette.ink,
+    );
+  }
+
+  static Color savedRoutesIcon(Brightness brightness) =>
+      brightness == Brightness.dark
+          ? KaripaPalette.softOlive
+          : Color.lerp(KaripaPalette.softOlive, KaripaPalette.paleBlue, 0.25)!;
+
+  final Color surface;
+  final Color foreground;
+}
+
 /// Functional feedback colors shared by the light and dark themes.
 abstract final class KaripaStatusColors {
   static const lightError = Color(0xFF9A332A);

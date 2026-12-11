@@ -229,8 +229,10 @@ class _RouteCard extends StatelessWidget {
       compactHeader: true,
       activity: routeActivityLabel(route.activityType),
       activityIcon: routeActivityIcon(route.activityType),
-      recommendation:
-          presentation.isRecommended ? const RouteRecommendationBadge() : null,
+      recommendation: presentation.isRecommended
+          ? RouteRecommendationBadge(
+              background: theme.colorScheme.surfaceContainerLow)
+          : null,
       metrics: routeMetricsLabel(route, units),
       actions: FavoriteRouteButton(route: route),
       onView: onView,

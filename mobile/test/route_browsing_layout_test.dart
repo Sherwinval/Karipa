@@ -18,6 +18,7 @@ import 'package:karipa/screens/route_presentation.dart';
 import 'package:karipa/services/route_progress_tracker.dart';
 import 'package:karipa/services/unit_preferences.dart';
 import 'package:karipa/theme/app_theme.dart';
+import 'package:karipa/theme/design_tokens.dart';
 import 'package:karipa/widgets/map/live_navigation_map.dart';
 import 'package:karipa/widgets/route_map_widget.dart';
 import 'package:karipa/widgets/routes/route_comparison_banner.dart';
@@ -252,6 +253,22 @@ void main() {
       expect(panel.insight, isNot(contains('closest')));
       expect(panel.insight, contains('0.55 km short'));
       expect(panel.planningTip, contains('longer alternatives'));
+      void expectRecommendationColor(Color background) {
+        final badge = find.text('Recommended');
+        final style = tester.widget<Text>(badge).style!;
+        final accent = KaripaGreenAccent.recommendation(background, brightness);
+        expect(style.color, accent.foreground);
+        expect(
+            find.ancestor(
+                of: badge,
+                matching: find.byWidgetPredicate((widget) =>
+                    widget is DecoratedBox &&
+                    widget.decoration is BoxDecoration &&
+                    (widget.decoration as BoxDecoration).color ==
+                        accent.surface)),
+            findsOneWidget);
+      }
+
       final firstCardTop =
           tester.getTopLeft(find.byKey(const ValueKey('winner'))).dy;
       expect(
@@ -275,6 +292,8 @@ void main() {
       expect(
           find.descendant(of: winnerCard, matching: find.text('Recommended')),
           findsOneWidget);
+      final colors = Theme.of(tester.element(winnerCard)).colorScheme;
+      expectRecommendationColor(colors.surfaceContainerLow);
       final closerCard = find.byKey(const ValueKey('closer'));
       await tester.scrollUntilVisible(closerCard, 150);
       expect(
@@ -293,6 +312,7 @@ void main() {
           find.descendant(of: winnerCard, matching: find.text('View route')));
       expect(find.text('Loop Route 1'), findsOneWidget);
       expect(find.text('Recommended'), findsOneWidget);
+      expectRecommendationColor(colors.surface);
       expect(find.text('Why this route'), findsOneWidget);
       expect(find.text(panel.insight), findsOneWidget);
       expect(find.text(panel.planningTip!), findsOneWidget);
@@ -552,6 +572,7 @@ void main() {
         await tester.pumpAndSettle();
         await _tap(tester, find.text('Select Route & Prepare'));
         expect(find.text('Ready to Start'), findsOneWidget);
+        expect(find.text('Planning location available'), findsOneWidget);
         expect(visited.last.name, '/ready_to_start');
         expect(
             tester

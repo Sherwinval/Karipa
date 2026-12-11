@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/unit_preferences.dart';
 import '../../theme/design_tokens.dart';
+import 'home_activity_icon.dart';
 import 'home_panel.dart';
 
 /// Formatted values and the original navigation closure come from HomeScreen.
@@ -59,8 +60,8 @@ class HomeRecentActivityCard extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpacing.md),
               child: Row(
                 children: [
-                  Icon(icon, color: scheme.onSurface),
-                  const SizedBox(width: AppSpacing.md),
+                  HomeActivityIcon(icon: icon, background: panel.color!),
+                  const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

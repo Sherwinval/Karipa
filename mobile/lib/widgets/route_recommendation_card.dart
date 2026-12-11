@@ -37,10 +37,15 @@ class RouteRecommendationCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (recommended) ...[
-              const Align(
+              Align(
                   alignment: AlignmentDirectional.centerStart,
                   child: StatusBadge(
-                      text: 'Recommended', icon: Icons.star_outline)),
+                      text: 'Recommended',
+                      icon: Icons.star_outline,
+                      accent: KaripaGreenAccent.recommendation(
+                          CardTheme.of(context).color ??
+                              theme.colorScheme.surfaceContainerLow,
+                          theme.brightness))),
               const SizedBox(height: AppSpacing.md),
             ],
             Text(title, style: theme.textTheme.titleLarge),

@@ -4,14 +4,15 @@ import '../theme/design_tokens.dart';
 class StatusBadge extends StatelessWidget {
   final String text;
   final IconData? icon;
+  final KaripaGreenAccent? accent;
 
-  const StatusBadge({super.key, required this.text, this.icon});
+  const StatusBadge({super.key, required this.text, this.icon, this.accent});
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final fill = scheme.secondaryContainer;
-    final ink = scheme.onSecondaryContainer;
+    final fill = accent?.surface ?? scheme.secondaryContainer;
+    final ink = accent?.foreground ?? scheme.onSecondaryContainer;
     return Semantics(
       label: text,
       child: ExcludeSemantics(

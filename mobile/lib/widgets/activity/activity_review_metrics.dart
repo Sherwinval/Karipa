@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../theme/design_tokens.dart';
+import '../green_accent_icon.dart';
 
 class ActivityReviewMetrics extends StatelessWidget {
   const ActivityReviewMetrics({super.key, required this.metrics});
@@ -117,7 +118,23 @@ class ActivityReviewMetric {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, size: 16, color: scheme.onSurfaceVariant),
+                SizedBox.square(
+                  dimension: 16,
+                  // Give the fill room without shifting the label or value.
+                  child: OverflowBox(
+                    minWidth: 20,
+                    maxWidth: 20,
+                    minHeight: 20,
+                    maxHeight: 20,
+                    child: GreenAccentIcon(
+                      icon: icon,
+                      accent: KaripaGreenAccent.supportingIcon(
+                          scheme.surfaceContainerLow, scheme.brightness),
+                      size: 20,
+                      glyphSize: 16,
+                    ),
+                  ),
+                ),
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(child: Text(label, style: labelStyle)),
               ],

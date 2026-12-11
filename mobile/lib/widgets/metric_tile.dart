@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/design_tokens.dart';
+import 'green_accent_icon.dart';
 
 class MetricTile extends StatelessWidget {
   final String label;
@@ -39,15 +40,12 @@ class MetricTile extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (icon != null) ...[
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                      color: scheme.secondary,
-                      borderRadius: BorderRadius.circular(AppRadii.control)),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.sm),
-                    child: Icon(icon,
-                        size: AppSizes.compactIcon, color: scheme.onSecondary),
-                  ),
+                GreenAccentIcon(
+                  icon: icon!,
+                  accent: KaripaGreenAccent.supportingIcon(
+                      scheme.surfaceContainerLow, scheme.brightness),
+                  size: AppSizes.compactIcon + 2 * AppSpacing.sm,
+                  glyphSize: AppSizes.compactIcon,
                 ),
                 const SizedBox(height: AppSpacing.md),
               ],

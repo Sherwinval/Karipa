@@ -210,9 +210,9 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
   }
 
   Widget _buildMetrics(BuildContext context, UnitPreferences units) {
-    final type = Theme.of(context).textTheme;
-    final divider =
-        Divider(height: 1, color: Theme.of(context).colorScheme.outlineVariant);
+    final theme = Theme.of(context);
+    final type = theme.textTheme;
+    final scheme = theme.colorScheme;
     final calorieResult = _calorieResult;
     final calories = calorieResult.estimate?.calories;
     final calorieDetail = _profileWeightLoadFailed
@@ -241,7 +241,7 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
       if (_totalElapsedSeconds != _activeSeconds)
         Text('Elapsed $elapsed', style: type.bodySmall),
       const SizedBox(height: AppSpacing.lg),
-      divider,
+      Divider(height: 1, color: scheme.outlineVariant),
       const SizedBox(height: AppSpacing.lg),
       _RecordingPair(
           minColumnWidth: 130,
@@ -255,7 +255,12 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
               unit: calories == null ? null : 'kcal',
               style: type.titleMedium)),
       const SizedBox(height: AppSpacing.lg),
-      divider,
+      Divider(
+        height: 1,
+        thickness: 1,
+        color:
+            KaripaGreenAccent.decorativeEdge(scheme.surface, scheme.brightness),
+      ),
       _RecordingDisclosure(
           key: const PageStorageKey('about-recording'),
           title: 'Activity details',

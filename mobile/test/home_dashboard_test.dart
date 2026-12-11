@@ -13,6 +13,7 @@ import 'package:karipa/services/unit_preferences.dart';
 import 'package:karipa/theme/app_theme.dart';
 import 'package:karipa/theme/design_tokens.dart';
 import 'package:karipa/widgets/home_dashboard.dart';
+import 'package:karipa/widgets/home/home_activity_icon.dart';
 import 'package:karipa/widgets/karipa_feedback.dart';
 import 'package:karipa/widgets/karipa_logo.dart';
 
@@ -185,21 +186,28 @@ void main() {
         expect(heroRect.top - headerRect.bottom, closeTo(AppSpacing.lg, 0.01));
         expect(tester.getSize(find.byTooltip('Open profile')).shortestSide,
             greaterThanOrEqualTo(AppSizes.touchTarget));
-        final logoBacking = find.descendant(
-          of: find.byType(KaripaLogo),
-          matching: find.byType(DecoratedBox),
-        );
+        final logo = find.byType(KaripaLogo);
+        final artwork = find.descendant(of: logo, matching: find.byType(Image));
         expect(
-            (tester.widget<DecoratedBox>(logoBacking).decoration
-                    as BoxDecoration)
-                .border,
-            isNull);
+          tester
+              .widgetList<Image>(artwork)
+              .map((image) => (image.image as AssetImage).assetName),
+          [
+            KaripaLogo.symbolAsset,
+            light ? KaripaLogo.lightWordmarkAsset : KaripaLogo.darkWordmarkAsset
+          ],
+        );
+        expect(find.descendant(of: logo, matching: find.byType(DecoratedBox)),
+            findsNothing);
+        expect(find.descendant(of: logo, matching: find.byType(ShaderMask)),
+            findsNothing);
         return [
           line,
           headerRect,
           heroRect,
           for (final finder in [
-            logoBacking,
+            logo,
+            artwork.first,
             find.byTooltip('Open profile'),
             find.text('Make your next move.'),
             find.widgetWithText(FilledButton, 'Start activity'),
@@ -256,6 +264,26 @@ void main() {
           brightness == Brightness.light
               ? KaripaPalette.paleBlue
               : KaripaPalette.rockBlue);
+      final heroFill =
+          (tester.widget<DecoratedBox>(panel).decoration as BoxDecoration)
+              .color!;
+      final heart = tester.widget<Icon>(find.byIcon(Icons.favorite_border));
+      expect(heart.color, KaripaGreenAccent.savedRoutesIcon(brightness));
+      for (final states in [
+        <WidgetState>{},
+        {WidgetState.hovered},
+        {WidgetState.focused},
+        {WidgetState.pressed},
+      ]) {
+        final layer = shortcutStyle.overlayColor?.resolve(states) ??
+            theme.textButtonTheme.style?.overlayColor?.resolve(states) ??
+            Colors.transparent;
+        final background = Color.alphaBlend(layer, heroFill);
+        expect(
+            (heart.color!.computeLuminance() + 0.05) /
+                (background.computeLuminance() + 0.05),
+            greaterThanOrEqualTo(3));
+      }
       final start = find.widgetWithText(FilledButton, 'Start activity');
       final startStyle = FilledButtonTheme.of(tester.element(start)).style!;
       if (brightness == Brightness.light) {
@@ -374,24 +402,108 @@ void main() {
     });
   }
 
-  testWidgets(
-      'guest keeps existing empty data flow without making authenticated requests',
-      (tester) async {
-    resetView(tester);
-    var requests = 0;
-    await http.runWithClient(() async {
-      await mountHome(tester, guest: true, width: 320, scale: 2);
-      await tester.pumpAndSettle();
-      await scrollThroughHome(tester);
-      expect(find.text('Hello, Guest'), findsOneWidget);
-      expect(find.text('Your first activity starts here.'), findsOneWidget);
-      expect(requests, 0);
-    },
-        () => MockClient((request) async {
-              requests++;
-              return http.Response('{}', 500);
-            }));
-  });
+  for (final brightness in Brightness.values) {
+    for (final (width, scale, activities) in [
+      (390.0, 1.0, records.take(3).toList()),
+      (320.0, 2.0, records.skip(1).toList()),
+    ]) {
+      testWidgets(
+          'Recent activity icon accents fit $width at $scale ($brightness)',
+          (tester) async {
+        resetView(tester);
+        const glyphs = {
+          'WALKING': Icons.directions_walk,
+          'JOGGING': Icons.directions_run,
+          'RUNNING': Icons.directions_run,
+          'CYCLING': Icons.directions_bike,
+        };
+        await http.runWithClient(() async {
+          await mountHome(tester,
+              width: width, scale: scale, brightness: brightness);
+          await tester.pumpAndSettle();
+          await scrollThroughHome(tester);
+
+          final rows = find.byType(HomeRecentActivityCard);
+          expect(rows, findsNWidgets(3));
+          for (final row in rows.evaluate()) {
+            final card = row.widget as HomeRecentActivityCard;
+            final rowFinder = find.byWidget(card);
+            final tile =
+                find.descendant(of: rowFinder, matching: find.byType(Ink));
+            final icon = tester.widget<Icon>(find.descendant(
+              of: tile,
+              matching: find.byIcon(glyphs[card.activity]!),
+            ));
+            final background = tester
+                .widget<Material>(find.descendant(
+                  of: rowFinder,
+                  matching: find.byType(Material),
+                ))
+                .color!;
+            final fill =
+                (tester.widget<Ink>(tile).decoration! as BoxDecoration).color!;
+            final light = brightness == Brightness.light;
+            expect(
+                fill,
+                Color.alphaBlend(
+                  KaripaPalette.softOlive.withValues(alpha: light ? 1 : 0.30),
+                  background,
+                ));
+            expect(
+                icon.color, light ? KaripaPalette.ink : KaripaPalette.paleBlue);
+            final foregroundLuminance = icon.color!.computeLuminance();
+            final fillLuminance = fill.computeLuminance();
+            final ratio = (foregroundLuminance + 0.05) / (fillLuminance + 0.05);
+            expect(light ? 1 / ratio : ratio, greaterThanOrEqualTo(3));
+            expect(tester.getSize(tile), const Size.square(32));
+            expect(icon.size, AppSizes.icon);
+            final activityName =
+                card.activity[0] + card.activity.substring(1).toLowerCase();
+            expect(
+              tester.getTopLeft(find.text(activityName)).dx -
+                  tester.getTopLeft(rowFinder).dx,
+              AppSpacing.md * 2 + AppSizes.icon,
+            );
+          }
+        },
+            () => MockClient((_) async => http.Response(
+                  jsonEncode({'success': true, 'activities': activities}),
+                  200,
+                )));
+      });
+    }
+  }
+
+  for (final brightness in Brightness.values) {
+    testWidgets(
+        'guest keeps existing empty data flow without authenticated requests ($brightness)',
+        (tester) async {
+      resetView(tester);
+      var requests = 0;
+      await http.runWithClient(() async {
+        await mountHome(tester,
+            guest: true, width: 320, scale: 2, brightness: brightness);
+        await tester.pumpAndSettle();
+        await scrollThroughHome(tester);
+        expect(find.text('Hello, Guest'), findsOneWidget);
+        expect(find.text('Your first activity starts here.'), findsOneWidget);
+        expect(find.byType(HomeRecentActivityCard), findsNothing);
+        final emptyIcon =
+            tester.widget<HomeActivityIcon>(find.byType(HomeActivityIcon));
+        expect(emptyIcon.icon, Icons.history);
+        expect(
+            emptyIcon.background,
+            Theme.of(tester.element(find.byType(HomeActivityIcon)))
+                .colorScheme
+                .surface);
+        expect(requests, 0);
+      },
+          () => MockClient((request) async {
+                requests++;
+                return http.Response('{}', 500);
+              }));
+    });
+  }
 
   testWidgets(
       'original destinations, arguments and refresh-on-return behavior are preserved',

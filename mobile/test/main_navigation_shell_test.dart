@@ -137,6 +137,35 @@ Finder _glass() => find
     .first;
 
 void main() {
+  testWidgets('Theme toggle swaps the Home wordmark within the pinned lockup',
+      (tester) async {
+    await _mount(tester, _Fixture(), guest: true, width: 320, scale: 2,
+        run: () async {
+      final logo = find.byType(KaripaLogo);
+      final artwork = find.descendant(of: logo, matching: find.byType(Image));
+      List<String> assets() => tester
+          .widgetList<Image>(artwork)
+          .map((image) => (image.image as AssetImage).assetName)
+          .toList();
+      final bounds = tester.getRect(logo);
+      final symbolBounds = tester.getRect(artwork.first);
+      expect(assets(), [KaripaLogo.symbolAsset, KaripaLogo.lightWordmarkAsset]);
+
+      await _tab(tester, 3);
+      final toggle = find.byType(SwitchListTile);
+      await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.25);
+      await tester.pumpAndSettle();
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      await _tab(tester, 0);
+
+      expect(assets(), [KaripaLogo.symbolAsset, KaripaLogo.darkWordmarkAsset]);
+      expect(tester.getRect(logo), bounds);
+      expect(tester.getRect(artwork.first), symbolBounds);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   testWidgets('Home keeps its complete lockup pinned while scrolling',
       (tester) async {
     await _mount(tester, _Fixture(), guest: true, height: 640, scale: 2,

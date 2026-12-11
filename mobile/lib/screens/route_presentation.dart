@@ -418,17 +418,21 @@ String routeTargetComparison(
 }
 
 class RouteRecommendationBadge extends StatelessWidget {
-  const RouteRecommendationBadge({super.key});
+  const RouteRecommendationBadge({super.key, required this.background});
+
+  final Color background;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final accent =
+        KaripaGreenAccent.recommendation(background, scheme.brightness);
     return Align(
       alignment: AlignmentDirectional.centerStart,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: scheme.secondary,
+          color: accent.surface,
           borderRadius: BorderRadius.circular(AppRadii.control),
         ),
         child: Padding(
@@ -436,7 +440,7 @@ class RouteRecommendationBadge extends StatelessWidget {
               horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
           child: Text('Recommended',
               style: theme.textTheme.labelMedium
-                  ?.copyWith(color: scheme.onSecondary)),
+                  ?.copyWith(color: accent.foreground)),
         ),
       ),
     );

@@ -4,18 +4,22 @@ The approved frontend palette applies across the Flutter app. Karipa represents 
 
 ## Approved base palette
 
-| Token | Hex | Light-mode use |
+| Token | Hex | Role |
 | --- | --- | --- |
 | `merino` | `#F5EEDD` | Page and app bar backgrounds, light navigation tint, and primary action foreground. |
 | `warmIvory` | `#E7E5D7` | Standard cards, metric panels, forms, activity rows, sheets, and dialogs. |
 | `rockBlue` | `#84B3CE` | Icon and badge highlights, recorded GPS tracks, and dark-mode interaction emphasis. |
 | `veniceBlue` | `#16587B` | Primary actions, headings, key metrics, links, control outlines, and planned routes. |
-| `softOlive` | `#ADBA5E` | Reserved for small, nonessential supporting details. |
-| `sageGreen` | `#869A69` | Low-opacity undertone in decorative dividers. |
+| `softOlive` | `#ADBA5E` | Activity icons, recommendation badges, and scoped selected secondary indicators. |
+| `sageGreen` | `#869A69` | Supporting icon fills, decorative section edges, and the existing `outlineVariant` undertone. |
 | `paleBlue` | `#DCEAF1` | Light Home hero action, occasional feature panels, and selected surfaces. |
 | `ink` | `#203238` | Body text, foregrounds on Rock Blue and Soft Olive, and contrast edges. Also the dark-mode card surface. |
 
-Define color values in [`design_tokens.dart`](../mobile/lib/theme/design_tokens.dart) and map them through [`AppTheme`](../mobile/lib/theme/app_theme.dart). Use Material component themes and semantic roles in screens and widgets. `KaripaColors` supplies feedback and disabled roles that complement `ColorScheme`. Keep most light-mode surfaces Merino or Warm Ivory. Use blue for primary actions and selection, with green reserved for supporting details. Use flat fills and subtle separators for ordinary content. The shared bottom navigation uses the bounded glass treatment below. The opaque colors baked into the supplied logo artwork are part of the asset. The pinned Home header fits both complete images inside one rounded dark backing. The web manifest uses Merino for the pre-Flutter background and browser theme metadata.
+Define color values in [`design_tokens.dart`](../mobile/lib/theme/design_tokens.dart) and map them through [`AppTheme`](../mobile/lib/theme/app_theme.dart). Use Material component themes and semantic roles in screens and widgets. `KaripaColors` supplies feedback and disabled roles that complement `ColorScheme`. Keep most light-mode surfaces Merino or Warm Ivory. Use blue for primary actions, links, navigation selection, important metrics, and route and track emphasis. Use flat fills and subtle separators for ordinary content. The web manifest uses Merino for the pre-Flutter background and browser theme metadata.
+
+## Flutter brand artwork
+
+The shared `KaripaLogo` places the [Sage symbol](../mobile/assets/branding/karipa_symbol_green.png) beside or above the [Venice Blue light wordmark](../mobile/assets/branding/karipa_wordmark_light.png) or the [Rock Blue dark wordmark](../mobile/assets/branding/karipa_wordmark_dark.png). Home, authentication, and splash use these three transparent PNGs directly on their theme surfaces. The old opaque artwork and its dark backing are retired from Flutter. Fit both wordmarks into the same slot and account for the different transparent margins while preserving each file's proportions and all of its artwork. Native launcher and launch-screen assets have separate references.
 
 ## Semantic roles and dark mode
 
@@ -36,15 +40,31 @@ Define color values in [`design_tokens.dart`](../mobile/lib/theme/design_tokens.
 | Disabled surface / foreground | `KaripaColors.disabledSurface` / `onDisabledSurface` | `lightDisabled` `#D6DAD0` / Ink | `darkDisabled` `#344954` / `darkSecondaryText` |
 | Snackbars | `inverseSurface` / `onInverseSurface` | Ink / Merino | Merino / Ink |
 
-The profile theme toggle uses the existing theme service. Standard secondary actions use a neutral surface with primary-colored text and outlines. Activity and recording-mode cards, segmented controls, chips, and enabled switches share the blue selected pair. Use checks, icon shapes, position, or selected semantics to reinforce the color.
+The profile theme toggle uses the existing theme service. Standard secondary actions use a neutral surface with primary-colored text and outlines. Keep the blue selected pair on segmented controls, switches, navigation, and other chips. Activity and recording-mode cards keep the blue selected outline. The check medallions and distance preset chips use the scoped olive treatment below. Preserve checkmarks, labels, and selected semantics.
 
 ### Home and Profile across themes
 
-Use the same Home and Profile layouts, spacing, and controls in both themes. Place a one-logical-pixel divider inside the bottom edge of the Home header and align its ends with the content. Use Venice Blue at 22% opacity over Merino in light mode and `outlineVariant` over the Ink-derived page in dark mode. Keep the same rounded backing around the logo artwork in both themes.
+Use the same Home and Profile layouts, spacing, and controls in both themes. Place a one-logical-pixel divider inside the bottom edge of the Home header and align its ends with the content. Use Venice Blue at 22% opacity over Merino in light mode and `outlineVariant` over the Ink-derived page in dark mode.
 
-The light Home hero uses Venice Blue with a Merino headline and Pale Blue supporting copy. The full-width Start activity action is Pale Blue with a Venice Blue label and arrow. Saved routes uses a light foreground on the hero. Warm Ivory progress and recent-activity rows use subdued neutral separators. The dark hero uses `primaryContainer`, light text, a Rock Blue Start activity action with an Ink foreground, and a Rock Blue Saved routes shortcut and metric emphasis.
+The light Home hero uses Venice Blue with a Merino headline and Pale Blue supporting copy. The full-width Start activity action is Pale Blue with a Venice Blue label and arrow. The Saved routes label uses Pale Blue in light mode and Rock Blue in dark mode. Warm Ivory progress and recent-activity rows use subdued neutral separators. The dark hero uses `primaryContainer`, light text, a Rock Blue Start activity action with an Ink foreground, and Rock Blue metric emphasis.
 
 Place the Profile avatar beside the name, sign-in status, and edit action. Space identity, measurements, preferences, and account groups with subtle content-width dividers on the continuous page surface. Place measurement and unit disclosures directly on that surface. The units control uses `tertiaryContainer` and `onTertiaryContainer` for its selected segment, with the page `surface` behind its unselected segment. Use the shared glass navigation and its measured scroll clearance in both themes.
+
+### Secondary green accents
+
+Use `KaripaGreenAccent` for the placements below. Blend against the neutral card or page that actually sits behind the accent. Keep the same control and content geometry in both themes, with blue for the slider, switches, route guidance, key metrics, and primary actions.
+
+| Placement | Light | Dark |
+| --- | --- | --- |
+| Home recent and empty activity icons, History and saved-route activity icons, Target Distance icon | Soft Olive with Ink, 6.33:1 | 30% Olive over the row, card, or page with Pale Blue, 5.96–6.91:1 |
+| Activity and recording-mode checks, selected distance presets | Soft Olive with Ink, 6.33:1 | 28% Olive over Ink with Pale Blue, 6.21:1 |
+| Recommended badge in route lists and Route Details | Soft Olive with Ink, 6.33:1 | 28% Olive over the card or page with Pale Blue, 6.21–7.23:1 |
+| Activity selection, Route Preferences, Planning tip, review and activity detail metrics, saved routes empty state, and Profile’s Activity History and Dark mode icons | 36% Sage over the card or page with Ink, 7.89–8.41:1 | 32% Sage over the card or page with Pale Blue, 6.67–7.70:1 |
+| Ready to Start activity symbol | 46% Olive over Merino with Ink, 8.86:1 | 24% Olive over the dark page with Pale Blue, 7.92:1 |
+| Recommendation summary outline, recommended Route Details insight divider, and tracking Activity details divider | 67% Sage over the card or page | 59% Sage over the card or page |
+| Saved routes heart | Olive with 25% Pale Blue over the hero, 4.22:1 | Soft Olive over the dark hero, 5.88:1 |
+
+Show the recommendation badge and recommendation-specific edges only when the existing presentation marks a route recommended. A Planning tip can appear on any option with existing tip content. The badge communicates the recommendation only. Ready to Start reports whether a planning location is available. Live accuracy feedback belongs to recording. Keep GPS and recording feedback, unsaved text, save results, and destructive confirmations in their functional roles. The Sage edges are decorative, with interactive boundaries and selection still communicated by outlines, labels, checks, and semantics. Keep Sage and Olive out of small text on cream.
 
 ### Functional colors
 

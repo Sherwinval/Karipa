@@ -7,6 +7,7 @@ import '../models/route_model.dart';
 import '../services/favorite_routes_provider.dart';
 import '../services/unit_preferences.dart';
 import '../theme/design_tokens.dart';
+import '../widgets/green_accent_icon.dart';
 import '../widgets/route_browsing_card.dart';
 import '../widgets/route_map_widget.dart';
 import 'route_presentation.dart';
@@ -260,13 +261,19 @@ class _SavedRoutesEmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 320),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.favorite_border,
-              size: 40, color: theme.colorScheme.onSurfaceVariant),
+          GreenAccentIcon(
+            icon: Icons.favorite_border,
+            accent: KaripaGreenAccent.supportingIcon(
+                scheme.surface, scheme.brightness),
+            size: 40,
+            glyphSize: 28,
+          ),
           const SizedBox(height: AppSpacing.lg),
           Semantics(
               header: true,

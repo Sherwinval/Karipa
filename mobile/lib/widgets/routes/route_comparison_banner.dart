@@ -1,14 +1,20 @@
 import 'package:flutter/material.dart';
 import '../../theme/design_tokens.dart';
+import '../green_accent_icon.dart';
 
 /// Concise route evidence shared by the comparison panel and selected route.
 class RouteInsightContentView extends StatelessWidget {
   const RouteInsightContentView(
-      {super.key, required this.reason, this.planningTip, this.heading});
+      {super.key,
+      required this.reason,
+      required this.background,
+      this.planningTip,
+      this.heading});
 
   final String? reason;
   final String? planningTip;
   final String? heading;
+  final Color background;
 
   @override
   Widget build(BuildContext context) {
@@ -30,8 +36,13 @@ class RouteInsightContentView extends StatelessWidget {
         ),
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           ExcludeSemantics(
-              child: Icon(Icons.lightbulb_outline,
-                  size: AppSizes.compactIcon, color: colors.onSurfaceVariant)),
+              child: GreenAccentIcon(
+            icon: Icons.lightbulb_outline,
+            accent:
+                KaripaGreenAccent.supportingIcon(background, colors.brightness),
+            size: AppSizes.compactIcon,
+            glyphSize: 16,
+          )),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
               child: Column(
@@ -72,7 +83,9 @@ class RouteComparisonBanner extends StatelessWidget {
           decoration: BoxDecoration(
             color: colors.surfaceContainerLow,
             borderRadius: BorderRadius.circular(AppRadii.panel),
-            border: Border.all(color: colors.outlineVariant),
+            border: Border.all(
+                color: KaripaGreenAccent.decorativeEdge(
+                    colors.surfaceContainerLow, colors.brightness)),
           ),
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.lg),
@@ -91,7 +104,9 @@ class RouteComparisonBanner extends StatelessWidget {
                       child: Text(name, style: theme.textTheme.titleLarge)),
                   const SizedBox(height: AppSpacing.md),
                   RouteInsightContentView(
-                      reason: insight, planningTip: planningTip),
+                      reason: insight,
+                      planningTip: planningTip,
+                      background: colors.surfaceContainerLow),
                 ]),
           ),
         ));

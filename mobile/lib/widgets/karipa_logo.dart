@@ -1,105 +1,62 @@
 import 'package:flutter/material.dart';
 import '../theme/design_tokens.dart';
 
-/// Official artwork, including its opaque background and original proportions.
+/// The supplied transparent symbol and wordmarks, at their original aspect ratios.
 class KaripaLogo extends StatelessWidget {
   const KaripaLogo({
     super.key,
     this.width = 200,
-    this.showWordmark = true,
     this.horizontal = false,
-    this.blendBackground = false,
-  }) : _toolbar = false;
+  }) : _height = null;
 
   const KaripaLogo.toolbar({super.key})
       : width = 132,
-        showWordmark = true,
         horizontal = true,
-        blendBackground = true,
-        _toolbar = true;
+        _height = 44;
 
   final double width;
-  final bool showWordmark;
   final bool horizontal;
-  final bool blendBackground;
-  final bool _toolbar;
+  final double? _height;
 
-  static const _emblemAsset = 'assets/branding/karipa-logo.png';
-  static const _wordmarkAsset = 'assets/branding/karipa-wordmark.png';
-  // Match the opaque backdrop sampled at the edges of the two PNGs.
-  static const _artworkBacking = Color(0xFF1B1E28);
-
-  Widget _artwork(String path) {
-    Widget image = Image.asset(path, fit: BoxFit.contain);
-    if (blendBackground) {
-      // Blend the outer background margin into the shared backing.
-      final edge = _toolbar ? 0.08 : 0.04;
-      for (final vertical in [false, true]) {
-        image = ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (bounds) => LinearGradient(
-            begin: vertical ? Alignment.topCenter : Alignment.centerLeft,
-            end: vertical ? Alignment.bottomCenter : Alignment.centerRight,
-            colors: const [
-              Colors.transparent,
-              Colors.white,
-              Colors.white,
-              Colors.transparent
-            ],
-            stops: [0, edge, 1 - edge, 1],
-          ).createShader(bounds),
-          child: image,
-        );
-      }
-    }
-    return image;
-  }
+  static const symbolAsset = 'assets/branding/karipa_symbol_green.png';
+  static const lightWordmarkAsset = 'assets/branding/karipa_wordmark_light.png';
+  static const darkWordmarkAsset = 'assets/branding/karipa_wordmark_dark.png';
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final symbol = Image.asset(symbolAsset, fit: BoxFit.contain);
+    final wordmark = AspectRatio(
+      aspectRatio: 2.75,
+      child: FractionallySizedBox(
+        // The supplied dark artwork has narrower transparent side margins.
+        // Equalize optical width without trimming or stretching the artwork.
+        widthFactor: dark ? 0.89 : 1,
+        child: Image.asset(dark ? darkWordmarkAsset : lightWordmarkAsset,
+            fit: BoxFit.contain, gaplessPlayback: true),
+      ),
+    );
     return Semantics(
       label: 'Karipa',
       image: true,
       child: ExcludeSemantics(
         child: SizedBox(
           width: width,
-          child: _toolbar
-              ? DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: _artworkBacking,
-                    borderRadius: BorderRadius.circular(AppRadii.control),
-                  ),
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        SizedBox.square(
-                            dimension: 36, child: _artwork(_emblemAsset)),
-                        SizedBox(
-                          height: 44,
-                          child: AspectRatio(
-                            aspectRatio: 2752 / 1536,
-                            child: _artwork(_wordmarkAsset),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : horizontal && showWordmark
-                  ? Row(children: [
-                      Expanded(child: _artwork(_emblemAsset)),
-                      Expanded(flex: 3, child: _artwork(_wordmarkAsset)),
-                    ])
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _artwork(_emblemAsset),
-                        if (showWordmark) _artwork(_wordmarkAsset),
-                      ],
-                    ),
+          height: _height,
+          child: horizontal
+              ? Row(children: [
+                  Expanded(flex: 3, child: symbol),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(flex: 8, child: wordmark),
+                ])
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FractionallySizedBox(widthFactor: 0.60, child: symbol),
+                    const SizedBox(height: AppSpacing.sm),
+                    FractionallySizedBox(widthFactor: 0.78, child: wordmark),
+                  ],
+                ),
         ),
       ),
     );

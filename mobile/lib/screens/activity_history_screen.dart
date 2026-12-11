@@ -6,6 +6,7 @@ import '../models/activity_model.dart';
 import 'package:provider/provider.dart';
 import '../services/unit_preferences.dart';
 import '../widgets/main_tab_scope.dart';
+import '../widgets/green_accent_icon.dart';
 
 class ActivityHistoryScreen extends StatefulWidget {
   const ActivityHistoryScreen({super.key});
@@ -182,6 +183,11 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                         itemCount: _activities.length,
                         itemBuilder: (context, index) {
                           final item = _activities[index];
+                          final scheme = Theme.of(context).colorScheme;
+                          final accent = KaripaGreenAccent.activityIcon(
+                              CardTheme.of(context).color ??
+                                  scheme.surfaceContainerLow,
+                              scheme.brightness);
                           final dateFormatted =
                               DateFormat('MMMM d, yyyy • h:mm a')
                                   .format(item.startedAt);
@@ -210,22 +216,12 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                                   children: [
                                     Row(
                                       children: [
-                                        Container(
-                                          padding: const EdgeInsets.all(10),
-                                          decoration: BoxDecoration(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .secondary,
-                                            borderRadius:
-                                                BorderRadius.circular(12),
-                                          ),
-                                          child: Icon(
-                                            _getActivityIcon(item.activityType),
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .onSecondary,
-                                            size: 22,
-                                          ),
+                                        GreenAccentIcon(
+                                          icon: _getActivityIcon(
+                                              item.activityType),
+                                          accent: accent,
+                                          size: 42,
+                                          glyphSize: 22,
                                         ),
                                         const SizedBox(width: 12),
                                         Expanded(

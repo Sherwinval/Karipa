@@ -59,7 +59,7 @@ extension _ProfileView on _ProfileScreenState {
                   const SizedBox(height: AppSpacing.sm),
                   ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.history),
+                      leading: const _ProfileSettingsIcon(Icons.history),
                       title: const Text('Activity History'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () {
@@ -297,7 +297,7 @@ extension _ProfileView on _ProfileScreenState {
               contentPadding: EdgeInsets.zero,
               inactiveThumbColor: colorScheme.primary,
               inactiveTrackColor: colorScheme.surface,
-              secondary: const Icon(Icons.dark_mode_outlined),
+              secondary: const _ProfileSettingsIcon(Icons.dark_mode_outlined),
               title: const Text('Dark mode'),
               value: themeService.isDarkMode,
               onChanged: themeService.toggleTheme)),

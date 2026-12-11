@@ -7,6 +7,7 @@ import '../theme/design_tokens.dart';
 import '../services/location_service.dart';
 import '../services/api_service.dart';
 import '../utils/planning_duration.dart';
+import '../widgets/green_accent_icon.dart';
 
 part 'route_planning_view.dart';
 part 'route_planning_distance.dart';

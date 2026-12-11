@@ -41,7 +41,7 @@ Users either plan a route or start recording without a route or target. Recordin
 
 The product name is Karipa.
 
-Use Merino for light-mode pages and navigation, Warm Ivory for supporting cards and forms, and Venice Blue for headings and metrics. The light Home hero is Venice Blue with a Pale Blue action and Venice Blue foreground. Dark mode uses Ink-derived surfaces and lighter blue foregrounds, with Rock Blue for actions and emphasis. Both themes use the same Home and Profile layouts, including the inset Home header divider and the open Profile groups on a continuous page surface. Keep Olive and Sage accents small. The [Karipa design system](docs/karipa-design-system.md) specifies exact values, role mappings, contrast, and functional status colors.
+Blue guides primary actions, navigation, and key metrics. Olive identifies recommendations, activity icons, and scoped secondary choices, with Sage for supporting details across route planning and recording. The Flutter lockup pairs a transparent Sage symbol with a theme-specific blue wordmark. Home and Profile use the same structure in both themes, including open Profile sections and shared glass navigation. The [Karipa design system](docs/karipa-design-system.md) specifies the assets, scoped accent roles, and contrast requirements.
 
 ## Evidence on Hand
 

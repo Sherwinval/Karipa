@@ -83,6 +83,20 @@ void main() {
       for (final (fill, ink) in pairs) {
         expect(contrast(fill, ink), greaterThanOrEqualTo(4.5));
       }
+      for (final background in [c.surface, c.surfaceContainerLow]) {
+        final recommendation =
+            KaripaGreenAccent.recommendation(background, brightness);
+        expect(contrast(recommendation.surface, recommendation.foreground),
+            greaterThanOrEqualTo(4.5));
+        for (final accent in [
+          KaripaGreenAccent.activityIcon(background, brightness),
+          KaripaGreenAccent.supportingIcon(background, brightness),
+          KaripaGreenAccent.activityHero(background, brightness),
+        ]) {
+          expect(contrast(accent.surface, accent.foreground),
+              greaterThanOrEqualTo(3));
+        }
+      }
       for (final style in [
         theme.filledButtonTheme.style!,
         theme.outlinedButtonTheme.style!

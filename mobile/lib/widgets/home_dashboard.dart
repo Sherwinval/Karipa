@@ -9,6 +9,7 @@ import 'karipa_logo.dart';
 import 'main_navigation_bar.dart';
 import 'main_tab_scope.dart';
 import 'home/home_panel.dart';
+import 'home/home_activity_icon.dart';
 export 'home/home_recent_activity_card.dart';
 
 /// Home presentation only. The screen owns fetching, totals and navigation.
@@ -243,7 +244,8 @@ class _HomeStart extends StatelessWidget {
             TextButton.icon(
               style: light ? _lightShortcut : _shortcut,
               onPressed: () => Navigator.pushNamed(context, '/favorites'),
-              icon: const Icon(Icons.favorite_border),
+              icon: Icon(Icons.favorite_border,
+                  color: KaripaGreenAccent.savedRoutesIcon(theme.brightness)),
               label: const Text('Saved routes', textAlign: TextAlign.center),
             ),
           ],
@@ -451,8 +453,12 @@ class _HomeEmptyHistory extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.history, color: theme.colorScheme.onSurfaceVariant),
-          const SizedBox(width: AppSpacing.md),
+          Material(
+            type: MaterialType.transparency,
+            child: HomeActivityIcon(
+                icon: Icons.history, background: theme.colorScheme.surface),
+          ),
+          const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
