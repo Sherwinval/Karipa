@@ -5,6 +5,7 @@ import { RoutingServiceError } from './routingErrors.js';
 import { checkRoutingRateLimit, recordRoutingRateLimit } from './routingRateLimit.js';
 import { geometryDistanceKm, haversineDistanceKm, isValidGeometry } from './routingGeometry.js';
 import type { CandidateRoute, RoutePreferences, StartLocation } from './routingService.js';
+import { assertSafeRoadMetadata, requireOrsSafetyCoverage, routeSnapRadius } from './routeSafety.js';
 
 export type Coordinate = [number, number]; // [longitude, latitude]
 type Profile = 'foot-walking' | 'cycling-regular';
@@ -17,6 +18,8 @@ export interface OrsDirectionsRequest {
   coordinates: Coordinate[];
   instructions: false;
   units: 'm';
+  extra_info: ['waycategory', 'tollways', 'roadaccessrestrictions'];
+  radiuses: number[];
   options: OrsOptions;
 }
 
@@ -49,6 +52,8 @@ export function buildOrsDirectionsRequest(
     coordinates: destination ? [origin, destination, origin] : [origin],
     instructions: false,
     units: 'm',
+    extra_info: ['waycategory', 'tollways', 'roadaccessrestrictions'],
+    radiuses: Array(destination ? 3 : 1).fill(routeSnapRadius(targetDistanceKm)),
     options,
   };
 }
@@ -96,6 +101,7 @@ export function parseRoute(
   payload: unknown, activity: string, target: number, preferences: RoutePreferences,
   start: StartLocation, id: string, isLoop: boolean, note?: string, end?: Coordinate,
 ): CandidateRoute {
+  assertSafeRoadMetadata(payload, 'ors');
   const feature = (payload as { features?: { geometry?: { type?: string; coordinates?: unknown }; properties?: { summary?: { distance?: number; duration?: number } } }[] })?.features?.[0];
   const coordinates = feature?.geometry?.coordinates;
   const distance = feature?.properties?.summary?.distance;
@@ -106,11 +112,13 @@ export function parseRoute(
     throw new RoutingServiceError('OpenRouteService returned invalid route geometry or measurements.', 502, 'INVALID_GEOMETRY', 'ors');
   }
   const origin: Coordinate = [start.longitude, start.latitude];
-  if (haversineDistanceKm(origin, coordinates[0]) > 0.5 ||
-      haversineDistanceKm(end ?? origin, coordinates[coordinates.length - 1]) > 0.5 ||
+  const snapKm = routeSnapRadius(target) / 1000;
+  if (haversineDistanceKm(origin, coordinates[0]) > snapKm ||
+      haversineDistanceKm(end ?? origin, coordinates[coordinates.length - 1]) > snapKm ||
       Math.abs(geometryDistanceKm(coordinates) - distance / 1000) / (distance / 1000) > 0.15) {
     throw new RoutingServiceError('OpenRouteService geometry does not match the requested start or reported distance.', 502, 'INVALID_GEOMETRY', 'ors');
   }
+  requireOrsSafetyCoverage(feature.properties, coordinates.length - 1);
   const notes = [note];
   if (preferences.avoidMajorRoads) notes.push('Major-road avoidance cannot be guaranteed for this activity profile.');
   if (preferences.preferSidewalks) notes.push('Sidewalk availability could not be verified.');

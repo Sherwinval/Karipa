@@ -2,6 +2,7 @@ import type { RoutePreferences } from './routingService.js';
 import { RoutingServiceError } from './routingErrors.js';
 import { checkRoutingRateLimit, recordRoutingRateLimit } from './routingRateLimit.js';
 import { haversineDistanceKm, isValidGeometry, geometryDistanceKm } from './routingGeometry.js';
+import { assertSafeRoadMetadata } from './routeSafety.js';
 const MAX_SUMMARY_GEOMETRY_DRIFT_RATIO = 0.15;
 
 function valhallaCosting(activity: string): 'pedestrian' | 'bicycle' {
@@ -50,19 +51,23 @@ interface ValhallaLocation {
   lon: number;
   type: 'break' | 'through';
   radius: number;
+  search_cutoff: number;
+  search_filter: { max_road_class: 'trunk'; exclude_toll: true; exclude_ramp: true };
 }
 
 function toValhallaLocation(
   [latitude, longitude]: [number, number],
   type: 'break' | 'through' = 'break',
 ): ValhallaLocation {
-  return { lat: latitude, lon: longitude, type, radius: 150 };
+  return { lat: latitude, lon: longitude, type, radius: 45, search_cutoff: 45,
+    search_filter: { max_road_class: 'trunk', exclude_toll: true, exclude_ramp: true } };
 }
 
 interface ValhallaResponse {
   trip?: {
     legs?: Array<{
       shape?: string;
+      maneuvers?: unknown[];
       summary?: {
         length?: number;
         time?: number;
@@ -104,7 +109,7 @@ export async function callValhalla(
     return toValhallaLocation(coord, isEndpoint ? 'break' : 'through');
   });
 
-  const costingOptions: Record<string, number> = {};
+  const costingOptions: Record<string, number> = { use_highways: 0, use_tolls: 0 };
   if (preferences.avoidHills) costingOptions.use_hills = 0.2;
   if (costing === 'pedestrian' && preferences.preferSidewalks) {
     costingOptions.sidewalk_factor = 0.5;
@@ -123,7 +128,7 @@ export async function callValhalla(
       costing_options: { [costing]: costingOptions },
     }),
     units: 'kilometers',
-    directions_type: 'none', // Only need shape and summary, not turn-by-turn
+    directions_type: 'maneuvers', // Highway/toll flags must be available for safety validation.
   };
 
   let response: Response;
@@ -207,6 +212,7 @@ export async function callValhalla(
   }
 
   const trip = payload.trip;
+  assertSafeRoadMetadata(trip, 'valhalla');
   if (
     !trip?.legs ||
     trip.legs.length === 0 ||
@@ -218,6 +224,10 @@ export async function callValhalla(
       502,
       'INVALID_RESPONSE',
     );
+  }
+
+  if (trip.legs.some(leg => !Array.isArray(leg.maneuvers) || leg.maneuvers.length === 0)) {
+    throw new RoutingServiceError('Valhalla did not provide road safety maneuvers.', 502, 'INVALID_SAFETY_METADATA', 'valhalla');
   }
 
   // Combine decoded shape from all legs (handles multi-leg responses)
@@ -271,8 +281,8 @@ export async function callValhalla(
   }
   const start = coordinates[0];
   if (
-    haversineDistanceKm([start[1], start[0]], allCoordinates[0]) > 0.5 ||
-    haversineDistanceKm([start[1], start[0]], allCoordinates[allCoordinates.length - 1]) > 0.5
+    haversineDistanceKm([start[1], start[0]], allCoordinates[0]) > 0.045 ||
+    haversineDistanceKm([start[1], start[0]], allCoordinates[allCoordinates.length - 1]) > 0.045
   ) {
     throw new RoutingServiceError(
       'Valhalla could not snap both route endpoints near the requested start location.',

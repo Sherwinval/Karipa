@@ -9,6 +9,59 @@ function routeValhalla(activity: string, _target: number, preferences: RoutePref
     [start.latitude, start.longitude]], preferences, 3800);
 }
 
+it.each(['walking', 'jogging', 'running', 'cycling'])('always avoids highways and restricts snapping for %s', async activity => {
+  const fetchMock = vi.fn(async (_input: unknown, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    const costing = activity === 'cycling' ? 'bicycle' : 'pedestrian';
+    expect(body.costing).toBe(costing);
+    expect(body.costing_options[costing]).toMatchObject({ use_highways: 0, use_tolls: 0 });
+    expect(body.directions_type).toBe('maneuvers');
+    expect(body.locations).toHaveLength(3);
+    for (const location of body.locations) {
+      expect(location).toMatchObject({ radius: 45, search_cutoff: 45,
+        search_filter: { max_road_class: 'trunk', exclude_toll: true, exclude_ramp: true } });
+    }
+    return mockRouteResponse(5, 14.5995, 120.9842);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  await routeValhalla(activity, 5, { avoidMajorRoads: false }, { latitude: 14.5995, longitude: 120.9842 });
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it.each(['walking', 'jogging', 'running', 'cycling'])('rejects every unsafe Valhalla road attribute for %s', async activity => {
+  for (const metadata of [{ toll: true }, { highway: true }, { road_class: 'motorway' },
+    { road_class: 'motorway_link' }, { road_class: 0 }, { use: 'ramp' },
+    { street_names: ['Metro Manila Skyway'] }, { street_names: ['SLEX'] }, { has_toll: true }]) {
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      const payload = await mockRouteResponse(5, 14.5995, 120.9842).json();
+      payload.trip.legs.push({ maneuvers: [{ street_names: ['Local Road'] }, metadata] });
+      return new Response(JSON.stringify(payload));
+    }));
+    await expect(routeValhalla(activity, 5, { avoidMajorRoads: false }, { latitude: 14.5995, longitude: 120.9842 }))
+      .rejects.toMatchObject({ providerStatus: 'UNSAFE_ROAD', provider: 'valhalla' });
+  }
+});
+
+it('rejects a waypoint snapped to a forbidden road', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    const payload = await mockRouteResponse(5, 14.5995, 120.9842).json();
+    payload.trip.locations = [{ road_class: 'motorway_link' }];
+    return new Response(JSON.stringify(payload));
+  }));
+  await expect(routeValhalla('cycling', 5, { avoidMajorRoads: false }, { latitude: 14.5995, longitude: 120.9842 }))
+    .rejects.toMatchObject({ providerStatus: 'UNSAFE_ROAD' });
+});
+
+it.each([undefined, []])('rejects missing Valhalla safety maneuvers: %j', async maneuvers => {
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    const payload = await mockRouteResponse(5, 14.5995, 120.9842).json();
+    payload.trip.legs[0].maneuvers = maneuvers;
+    return new Response(JSON.stringify(payload));
+  }));
+  await expect(routeValhalla('running', 5, { avoidMajorRoads: false }, { latitude: 14.5995, longitude: 120.9842 }))
+    .rejects.toMatchObject({ providerStatus: 'INVALID_SAFETY_METADATA' });
+});
+
 it('rejects route geometry that conflicts with the authoritative Valhalla distance', async () => {
   process.env.VALHALLA_BASE_URL = 'http://localhost:8002';
   vi.stubGlobal('fetch', vi.fn(async (_input: string | URL | Request, init?: RequestInit) => {
@@ -52,7 +105,7 @@ it('rejects fabricated route geometry that is materially inconsistent with Valha
 
     return new Response(JSON.stringify({
       trip: {
-        legs: [{ shape: shortShape, summary: { length: 5, time: 900 } }],
+        legs: [{ shape: shortShape, summary: { length: 5, time: 900 }, maneuvers: [{ highway: false, toll: false }] }],
         summary: { length: 5, time: 900 },
       },
     }), { status: 200 });
@@ -103,7 +156,7 @@ function mockRouteResponse(distanceKm: number, lat: number, lon: number): Respon
   ]);
   return new Response(JSON.stringify({
     trip: {
-      legs: [{ shape, summary: { length: distanceKm, time: 900 } }],
+      legs: [{ shape, summary: { length: distanceKm, time: 900 }, maneuvers: [{ highway: false, toll: false }] }],
       summary: { length: distanceKm, time: 900 },
     },
   }), { status: 200 });
@@ -126,7 +179,7 @@ it('uses bicycle preference controls only for cycling', async () => {
   const fetchMock = vi.fn(async (_input: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body));
     expect(body.costing).toBe('bicycle');
-    expect(body.costing_options.bicycle).toEqual({ use_hills: 0.2, use_roads: 0.2 });
+    expect(body.costing_options.bicycle).toEqual({ use_highways: 0, use_tolls: 0, use_hills: 0.2, use_roads: 0.2 });
     return mockRouteResponse(5, 14.5995, 120.9842);
   });
   vi.stubGlobal('fetch', fetchMock);

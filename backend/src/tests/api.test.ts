@@ -128,6 +128,7 @@ describe('Routing Service & AI Recommendation', () => {
         trip: {
           legs: [{
             shape: mockRouteShape(3, lat, lon),
+            maneuvers: [{ highway: false, toll: false }],
             summary: { length: 3.0, time: 600 },
           }],
           summary: { length: 3.0, time: 600 },
@@ -162,6 +163,7 @@ describe('Routing Service & AI Recommendation', () => {
         trip: {
           legs: [{
             shape: mockRouteShape(3, body.locations[0].lat, body.locations[0].lon),
+            maneuvers: [{ highway: false, toll: false }],
             summary: { length: 3, time: 600 },
           }],
           summary: { length: 3, time: 600 },
@@ -197,6 +199,7 @@ describe('Routing Service & AI Recommendation', () => {
         trip: {
           legs: [{
             shape: mockRouteShape(6, body.locations[0].lat, body.locations[0].lon),
+            maneuvers: [{ highway: false, toll: false }],
             summary: { length: 6, time: 1000 },
           }],
           summary: { length: 6, time: 1000 },

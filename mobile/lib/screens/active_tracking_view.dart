@@ -11,13 +11,6 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
         ? 'Activity'
         : activity[0].toUpperCase() + activity.substring(1).toLowerCase();
 
-    final showReminder = _hasStarted && !_isPaused;
-    final reminder = Padding(
-        padding: const EdgeInsets.only(top: AppSpacing.sm),
-        child: Text('Keep Karipa open while recording.',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: scheme.onSurfaceVariant)));
     return PopScope(
       canPop: !_hasStarted,
       onPopInvokedWithResult: (didPop, result) async {
@@ -55,25 +48,35 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
                               routePoints:
                                   widget.route?.coordinates ?? const [],
                               trackedPoints: _trackedLatLngs,
-                              currentLocation: _currentPosition,
+                              currentLocation: _hasStarted
+                                  ? _navigationFix?.toLatLng()
+                                  : _currentPosition,
                               interactive: true,
                               initialZoom: 15.5,
+                              navigating: _hasStarted,
+                              navigationHeading: _heading.heading,
+                              navigationAccuracy: _navigationFix?.accuracy,
+                              progress: _progress,
                             ),
                             PositionedDirectional(
                                 start: AppSpacing.md,
                                 end: AppSizes.touchTarget + AppSpacing.xl,
                                 bottom: AppSpacing.sm,
-                                child: Align(
-                                    alignment: AlignmentDirectional.bottomStart,
-                                    child: ColoredBox(
-                                        color: scheme.surface,
-                                        child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                                horizontal: AppSpacing.xs),
-                                            child: Text(
-                                                '© OpenStreetMap contributors',
-                                                style: theme
-                                                    .textTheme.labelSmall))))),
+                                child: IgnorePointer(
+                                    child: Align(
+                                        alignment:
+                                            AlignmentDirectional.bottomStart,
+                                        child: ColoredBox(
+                                            color: scheme.surface,
+                                            child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                        horizontal:
+                                                            AppSpacing.xs),
+                                                child: Text(
+                                                    '© OpenStreetMap contributors',
+                                                    style: theme.textTheme
+                                                        .labelSmall)))))),
                           ]),
                         ),
                       ),
@@ -99,46 +102,84 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
         ),
         bottomNavigationBar: _isFinished
             ? null
-            : SafeArea(
-                top: false,
-                child: _RecordingWidth(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Divider(height: 1, color: scheme.outlineVariant),
-                      if (showReminder) reminder,
-                      Padding(
-                        padding:
-                            const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                        child: _RecordingControls(
-                          first: _recordingButton(
-                            context,
-                            label: !_hasStarted
-                                ? 'Start'
-                                : _isPaused
-                                    ? 'Resume'
-                                    : 'Pause',
-                            icon: !_hasStarted || _isPaused
-                                ? Icons.play_arrow_rounded
-                                : Icons.pause_circle_outline,
-                            onPressed:
-                                _hasStarted ? _togglePause : _startRecording,
+            : _hasStarted
+                ? ValueListenableBuilder(
+                    valueListenable: _metricTick,
+                    builder: (context, _, __) => _buildNavigationHud(units),
+                  )
+                : SafeArea(
+                    top: false,
+                    child: _RecordingWidth(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Divider(height: 1, color: scheme.outlineVariant),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                                vertical: AppSpacing.sm),
+                            child: _RecordingControls(
+                              first: _recordingButton(
+                                context,
+                                label: !_hasStarted
+                                    ? 'Start'
+                                    : _isPaused
+                                        ? 'Resume'
+                                        : 'Pause',
+                                icon: !_hasStarted || _isPaused
+                                    ? Icons.play_arrow_rounded
+                                    : Icons.pause_circle_outline,
+                                onPressed: _hasStarted
+                                    ? _togglePause
+                                    : _startRecording,
+                              ),
+                              second: _recordingButton(
+                                context,
+                                label: 'Finish & review',
+                                icon: Icons.stop_outlined,
+                                onPressed:
+                                    _hasStarted ? _confirmFinishActivity : null,
+                                primary: true,
+                              ),
+                            ),
                           ),
-                          second: _recordingButton(
-                            context,
-                            label: 'Finish & review',
-                            icon: Icons.stop_outlined,
-                            onPressed:
-                                _hasStarted ? _confirmFinishActivity : null,
-                            primary: true,
-                          ),
-                        ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
       ),
+    );
+  }
+
+  Widget _buildNavigationHud(UnitPreferences units) {
+    final now = DateTime.now();
+    final route = widget.route;
+    final remaining = _progress?.remainingMeters;
+    final liveSpeed = _eta.recentSpeed(now);
+    final estimate = remaining == null
+        ? null
+        : _eta.estimate(
+            now: now,
+            remainingMeters: remaining,
+            activity: widget.activity,
+            plannedSpeed: route == null || route.durationSeconds <= 0
+                ? 0
+                : route.distanceKm * 1000 / route.durationSeconds,
+          );
+    return NavigationBottomHud(
+      units: units,
+      remainingKm: remaining == null ? null : remaining / 1000,
+      remainingTime: estimate,
+      eta: estimate == null || _isPaused ? null : now.add(estimate),
+      elapsed: _formatSeconds(_totalElapsedSeconds),
+      traveledKm: _traveledDistanceKm,
+      pace: liveSpeed == null
+          ? _formattedPaceOrSpeed
+          : _isCycling
+              ? units.formatSpeed(liveSpeed * 3.6)
+              : units.formatPace(1000 / liveSpeed / 60),
+      paused: _isPaused,
+      onPause: _togglePause,
+      onFinish: _confirmFinishActivity,
     );
   }
 
@@ -201,7 +242,7 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
         : calorieResult.unavailableReason;
     final about = _isFreeRecording
         ? 'Free Recording uses GPS observations only, without a predefined route or target distance.'
-        : 'Route progress is not map-matched.';
+        : 'Navigation progress is estimated from GPS and the planned path. Recorded distance uses accepted GPS fixes.';
     final distance =
         units.distanceFromKm(_traveledDistanceKm).toStringAsFixed(2);
     final time = _formattedActiveTime;
@@ -241,7 +282,7 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
           key: const PageStorageKey('about-recording'),
           title: 'Activity details',
           details: 'Elapsed time: $elapsed (includes pauses).\n\n'
-              'Estimated remaining distance: unavailable. Estimated finish: $_formattedEta. $about\n\n'
+              '$about\n\n'
               '${paceAvailable ? '' : "$paceLabel needs at least 50 m of recorded distance and 5 seconds of active time.\n\n"}'
               'Estimated gross calories use activity intensity (MET), weight and active time. MET category examples are provisional and await adviser review.'
               '${calories == null && calorieDetail != null ? ' $calorieDetail' : ''}\n\n'

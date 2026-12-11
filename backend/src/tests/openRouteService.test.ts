@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getRoutingConfig } from '../config/routing.js';
 import { buildOrsDirectionsRequest, generateOrsCandidateRoutes, orsProfile } from '../services/openRouteService.js';
+import { parseRoute } from '../services/orsDirections.js';
 
 
 const start = { latitude: 14.5995, longitude: 120.9842 };
@@ -31,11 +32,22 @@ function coordinates(distance: number): [number, number][] {
 function orsResponse(distance = 7.5): Response {
   return new Response(JSON.stringify({ type: 'FeatureCollection', features: [{
     type: 'Feature', geometry: { type: 'LineString', coordinates: coordinates(distance) },
-    properties: { summary: { distance: distance * 1000, duration: distance * 360 } },
+    properties: { summary: { distance: distance * 1000, duration: distance * 360 },
+      extras: { waycategory: { values: [[0, 4, 0]] } } },
   }] }), { status: 200 });
 }
 
 describe('ORS configuration and payloads', () => {
+  it.each(['walking', 'jogging', 'running', 'cycling'])('always requests safety extras and tight radii for %s', activity => {
+    for (const avoidMajorRoads of [false, true]) {
+      for (const target of [5, 20, 100]) {
+        const body = buildOrsDirectionsRequest(activity, target, { avoidMajorRoads, avoidHills: true }, start, 1, [121, 14.6]);
+        expect(body.extra_info).toEqual(['waycategory', 'tollways', 'roadaccessrestrictions']);
+        expect(body.options.avoid_features).toEqual(['steps']);
+        expect(body.radiuses).toEqual(Array(body.coordinates.length).fill(target <= 10 ? 45 : target <= 25 ? 60 : 120));
+      }
+    }
+  });
   it('uses ORS as the primary engine', () => {
     expect(getRoutingConfig().provider).toBe('ors');
   });
@@ -68,6 +80,72 @@ describe('ORS configuration and payloads', () => {
 });
 
 describe('ORS candidate generation', () => {
+  it.each(['walking', 'jogging', 'running', 'cycling'])('rejects forbidden metadata for %s with avoidance disabled', async activity => {
+    const cases = [
+      { waycategory: { values: [[0, 1, 1]] } },
+      { waycategory: { values: [[1, 2, 2]] } },
+      { waycategory: { values: [[2, 3, 7]] } },
+      { tollways: { values: [[0, 1, 1]] } },
+      { waycategory: { summary: [{ value: 3, distance: 10 }] } },
+      { roadaccessrestrictions: { values: [[0, 1, 1]] } },
+      { roadaccessrestrictions: { values: [[0, 1, 16]] } },
+    ];
+    for (const extras of cases) {
+      const payload = await orsResponse().json();
+      payload.features[0].properties.extras = extras;
+      expect(() => parseRoute(payload, activity, 7.5, { avoidMajorRoads: false }, start, 'unsafe', true))
+        .toThrowError(expect.objectContaining({ providerStatus: 'UNSAFE_ROAD' }));
+    }
+  });
+
+  it('accepts regular roads and permissive access', async () => {
+    const payload = await orsResponse().json();
+    payload.features[0].properties.extras = {
+      waycategory: { values: [[0, 4, 16]] }, tollways: { values: [[0, 4, 0]] },
+      roadaccessrestrictions: { values: [[0, 4, 32]] },
+    };
+    expect(parseRoute(payload, 'running', 7.5, { avoidMajorRoads: false }, start, 'safe', true).id).toBe('safe');
+  });
+
+  it.each([undefined, [], [[0, 1, 0]], [[1, 4, 0]], [[0, 2, 0], [3, 4, 0]]])('rejects absent or incomplete safety coverage: %j', async values => {
+    const payload = await orsResponse().json();
+    payload.features[0].properties.extras = { waycategory: { values } };
+    expect(() => parseRoute(payload, 'running', 7.5, { avoidMajorRoads: false }, start, 'unknown', true))
+      .toThrowError(expect.objectContaining({ providerStatus: 'INVALID_SAFETY_METADATA' }));
+  });
+
+  it.each([true, false])('rejects all unsafe candidates and retries with preferLoop=%s', async preferLoop => {
+    const fetchMock = vi.fn(async () => {
+      const payload = await orsResponse().json();
+      payload.features[0].properties.extras = { waycategory: { values: [[0, 1, 1]] } };
+      return new Response(JSON.stringify(payload));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(generateOrsCandidateRoutes('running', 7.5, { preferLoop, avoidMajorRoads: false }, start))
+      .rejects.toMatchObject({ providerStatus: 'UNSAFE_ROAD' });
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+    for (const [, init] of fetchMock.mock.calls as unknown as [unknown, RequestInit][]) {
+      const body = JSON.parse(String(init.body));
+      expect(body.radiuses).toHaveLength(body.coordinates.length);
+      expect(body.extra_info).toEqual(['waycategory', 'tollways', 'roadaccessrestrictions']);
+    }
+  });
+
+  it('recovers at least three clean loops using fresh seeds after unsafe seeds', async () => {
+    const seeds: number[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const seed = JSON.parse(String(init?.body)).options.round_trip.seed;
+      seeds.push(seed);
+      const payload = await orsResponse(6.1 + seed * 0.2).json();
+      payload.features[0].properties.extras = { waycategory: { values: [[0, 4, seed <= 4 ? 1 : 0]] } };
+      return new Response(JSON.stringify(payload));
+    }));
+    const routes = await generateOrsCandidateRoutes('running', 7.5, { preferLoop: true, avoidMajorRoads: false }, start);
+    expect(seeds).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(routes.length).toBeGreaterThanOrEqual(3);
+    expect(routes.every(route => Number(route.id.split('-').at(-1)) > 4)).toBe(true);
+  });
+
   it('starts four distinct seeds concurrently, authenticates, and returns 3-4 real loops', async () => {
     const pending: (() => void)[] = [];
     const fetchMock = vi.fn((_url: unknown, init?: RequestInit) => new Promise<Response>((resolve) => {

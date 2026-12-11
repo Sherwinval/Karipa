@@ -16,13 +16,29 @@ class RecordedPoint {
   final double longitude;
   final DateTime timestamp;
   final double accuracy;
+  final double heading;
+  final double headingAccuracy;
+  final double speed;
 
   RecordedPoint({
     required this.latitude,
     required this.longitude,
     required this.timestamp,
     required this.accuracy,
+    this.heading = -1,
+    this.headingAccuracy = -1,
+    this.speed = -1,
   });
+
+  factory RecordedPoint.fromPosition(Position position) => RecordedPoint(
+        latitude: position.latitude,
+        longitude: position.longitude,
+        timestamp: position.timestamp,
+        accuracy: position.accuracy,
+        heading: position.heading,
+        headingAccuracy: position.headingAccuracy,
+        speed: position.speed,
+      );
 
   LatLng toLatLng() => LatLng(latitude, longitude);
 
@@ -110,7 +126,7 @@ class LocationService {
   static Stream<RecordedPoint> getTrackingStream() {
     const locationSettings = LocationSettings(
       accuracy: LocationAccuracy.bestForNavigation,
-      distanceFilter: 1,
+      distanceFilter: 2,
     );
 
     Position? previousPos;
@@ -142,11 +158,6 @@ class LocationService {
 
       previousPos = pos;
       return true;
-    }).map((pos) => RecordedPoint(
-              latitude: pos.latitude,
-              longitude: pos.longitude,
-              timestamp: pos.timestamp,
-              accuracy: pos.accuracy,
-            ));
+    }).map(RecordedPoint.fromPosition);
   }
 }

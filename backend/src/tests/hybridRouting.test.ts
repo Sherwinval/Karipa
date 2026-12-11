@@ -59,7 +59,8 @@ function network(mode: 'ok' | 'offline' | 'timeout' | 'body-timeout' | 'empty' |
         coordinates = body.coordinates;
       }
       return new Response(JSON.stringify({ type: 'FeatureCollection', features: [{
-        type: 'Feature', properties: { summary: { distance: geometryDistanceKm(coordinates) * 1000, duration: 3600 } },
+        type: 'Feature', properties: { summary: { distance: geometryDistanceKm(coordinates) * 1000, duration: 3600 },
+          extras: { waycategory: { values: [[0, coordinates.length - 1, 0]] } } },
         geometry: { type: 'LineString', coordinates },
       }] }));
     }
@@ -71,9 +72,9 @@ function network(mode: 'ok' | 'offline' | 'timeout' | 'body-timeout' | 'empty' |
       if (typeof mode === 'number') return new Response('busy', { status: mode });
       if (mode === 'empty') return new Response(JSON.stringify({ trip: { legs: [] } }));
       const body = JSON.parse(String(init?.body));
-      expect(body.costing_options.pedestrian).toEqual({ use_hills: 0.2, sidewalk_factor: 0.5 });
+      expect(body.costing_options.pedestrian).toEqual({ use_highways: 0, use_tolls: 0, use_hills: 0.2, sidewalk_factor: 0.5 });
       const coordinates = loop(5.1, 45 + calls.valhalla * 20);
-      return new Response(JSON.stringify({ trip: { legs: [{ shape: encode(coordinates) }],
+      return new Response(JSON.stringify({ trip: { legs: [{ shape: encode(coordinates), maneuvers: [{ toll: false, highway: false }] }],
         summary: { length: geometryDistanceKm(coordinates), time: 3700 } } }));
     }
     calls.groq++;

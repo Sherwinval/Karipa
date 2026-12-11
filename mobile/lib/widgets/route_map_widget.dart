@@ -3,6 +3,8 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' as geo;
 import '../theme/design_tokens.dart';
 import '../theme/map_polyline_style.dart';
+import '../services/route_progress_tracker.dart';
+import 'map/live_navigation_map.dart';
 
 class RouteMapWidget extends StatefulWidget {
   final List<geo.LatLng> routePoints;
@@ -10,6 +12,10 @@ class RouteMapWidget extends StatefulWidget {
   final geo.LatLng? currentLocation;
   final bool interactive;
   final double initialZoom;
+  final bool navigating;
+  final double? navigationHeading;
+  final double? navigationAccuracy;
+  final RouteProgressTracker? progress;
 
   const RouteMapWidget({
     super.key,
@@ -18,6 +24,10 @@ class RouteMapWidget extends StatefulWidget {
     this.currentLocation,
     this.interactive = true,
     this.initialZoom = 14.5,
+    this.navigating = false,
+    this.navigationHeading,
+    this.navigationAccuracy,
+    this.progress,
   });
 
   @override
@@ -53,6 +63,7 @@ class _RouteMapWidgetState extends State<RouteMapWidget> {
   @override
   void didUpdateWidget(covariant RouteMapWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.navigating || oldWidget.navigating) return;
     if (widget.currentLocation != null &&
         oldWidget.currentLocation != widget.currentLocation) {
       _mapController.move(widget.currentLocation!, _mapController.camera.zoom);
@@ -141,6 +152,19 @@ class _RouteMapWidgetState extends State<RouteMapWidget> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.navigating) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadii.panel),
+        child: LiveNavigationMap(
+          route: widget.routePoints,
+          track: widget.trackedPoints ?? const [],
+          location: widget.currentLocation,
+          heading: widget.navigationHeading,
+          accuracy: widget.navigationAccuracy,
+          progress: widget.progress,
+        ),
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
 
     final polylines = <Polyline>[];

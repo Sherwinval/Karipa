@@ -6,6 +6,7 @@ vi.mock('../config/routing.js', () => ({ getRoutingConfig: () => ({}) }));
 
 import { generateOrsCandidateRoutes } from '../services/openRouteService.js';
 import { generateCandidateRoutes, type CandidateRoute } from '../services/routingService.js';
+import { RoutingServiceError } from '../services/routingErrors.js';
 
 const LAT0 = 14.2;
 const LON0 = 121.15;
@@ -50,6 +51,14 @@ const ors = vi.mocked(generateOrsCandidateRoutes);
 
 describe('generateCandidateRoutes loop handling', () => {
   beforeEach(() => ors.mockReset());
+
+  it.each([true, false])('tries fresh seeds after all primary routes fail safety with preferLoop=%s', async preferLoop => {
+    ors.mockRejectedValueOnce(new RoutingServiceError('Forbidden road', 422, 'UNSAFE_ROAD', 'ors'))
+      .mockResolvedValue([squareLoop]);
+    const routes = await generateCandidateRoutes('running', 5, { preferLoop, avoidMajorRoads: false }, start);
+    expect(routes.map(route => route.id)).toEqual(['ors-square-loop']);
+    expect(ors.mock.calls[1][4]?.seedOffset).toBe(8);
+  });
 
   it('drops an out-and-back route when a real loop is available', async () => {
     ors.mockResolvedValue([outAndBack, squareLoop]);

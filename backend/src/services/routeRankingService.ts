@@ -49,6 +49,7 @@ export async function rankCandidateRoutes(
   intent?: { userPreferences: RoutePreferences; parsedPreferences?: RoutePreferenceInterpretation['constraints'] },
 ): Promise<RankedRoute[]> {
   if (!Number.isFinite(targetDistanceKm) || targetDistanceKm <= 0) return [];
+  // Safety validation always precedes both AI and deterministic ranking, independent of preferences.
   const validatedRoutes = validateAndDeduplicateCandidateRoutes(routes, targetDistanceKm).slice(0, 5);
   if (validatedRoutes.length === 0) return [];
 

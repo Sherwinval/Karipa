@@ -16,7 +16,8 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.useRealTimers();
 function response(coordinates: Coordinate[]): Response {
   return new Response(JSON.stringify({ type: 'FeatureCollection', features: [{ type: 'Feature',
     geometry: { type: 'LineString', coordinates },
-    properties: { summary: { distance: geometryDistanceKm(coordinates) * 1000, duration: 2000 } },
+    properties: { summary: { distance: geometryDistanceKm(coordinates) * 1000, duration: 2000 },
+      extras: { waycategory: { values: [[0, coordinates.length - 1, 0]] } } },
   }] }));
 }
 
@@ -39,6 +40,21 @@ function network(illegalReverse = false) {
 }
 
 describe('ORS exact-distance directional routes', () => {
+  it('rejects a safe outbound route when its return uses a tollway', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      expect(body.radiuses).toEqual([45, 45]);
+      const [from, to] = body.coordinates as Coordinate[];
+      const payload = await response([from, to]).json();
+      if (haversineDistanceKm(origin, from) > 1e-8) {
+        payload.features[0].properties.extras.tollways = { values: [[0, 1, 1]] };
+      }
+      return new Response(JSON.stringify(payload));
+    }));
+    await expect(generateOrsCandidateRoutes('cycling', 5, { avoidMajorRoads: false }, start, { calibrate: false }))
+      .rejects.toMatchObject({ providerStatus: 'UNSAFE_ROAD' });
+  });
+
   it('requests four directions, slices actual geometry, and verifies each return path', async () => {
     const { fetchMock, destinations } = network();
     const routes = await generateOrsCandidateRoutes('cycling', 5, { preferLoop: false, avoidHills: true }, start);

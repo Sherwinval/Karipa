@@ -6,6 +6,7 @@ import { getRoutingConfig } from '../config/routing.js';
 import { RoutingServiceError } from './routingErrors.js';
 import { isValidGeometry, geometryFingerprint, geometriesOverlap } from './routingGeometry.js';
 import { analyzeLoop, isTrueLoop } from './loopMetrics.js';
+import { hasForbiddenRoadMetadata } from './routeSafety.js';
 
 export interface StartLocation {
   latitude: number;
@@ -94,6 +95,7 @@ export function validateAndDeduplicateCandidateRoutes(
     if (
       !route ||
       typeof route !== 'object' ||
+      hasForbiddenRoadMetadata(route) ||
       typeof route.id !== 'string' ||
       !/^[A-Za-z0-9_-]{1,100}$/.test(route.id) ||
       seenIds.has(route.id)
@@ -210,6 +212,8 @@ export async function generateCandidateRoutes(
   const wantsLoop = preferences.preferLoop === true;
   const accuracyKm = preferredAccuracyKm(targetDistanceKm);
   const args = [activity, targetDistanceKm, preferences, startLocation] as const;
+  const canRetryPrimary = (result: PromiseSettledResult<CandidateRoute[]>) => result.status === 'fulfilled' ||
+    (result.reason instanceof RoutingServiceError && result.reason.providerStatus === 'UNSAFE_ROAD');
 
   // With loop preference off, behavior is unchanged from before.
   const prepare = (route: RawCandidate) => {
@@ -242,25 +246,25 @@ export async function generateCandidateRoutes(
 
     // Ask ORS for loops again with different seeds. The old fallback switched loop
     // preference off, which is how out-and-back routes ended up in the results.
-    if (closedLoopsNearTarget() < 3 && primary.status === 'fulfilled' && Date.now() < deadlineAt) {
+    if (closedLoopsNearTarget() < 3 && canRetryPrimary(primary) && Date.now() < deadlineAt) {
       const retry = await Promise.allSettled([generateOrsCandidateRoutes(activity, targetDistanceKm, preferences, startLocation, {
-        deadlineAt, seedOffset: 4, passId: 'loop-retry', calibrate: true,
+        deadlineAt, seedOffset: 8, passId: 'loop-retry', calibrate: true,
       })]);
       if (retry[0].status === 'fulfilled') pool = buildPool([...pool, ...retry[0].value.map(route => prepare(route))]);
     }
     // Last resort so the person still gets something; these are flagged below.
-    if (!pool.length && primary.status === 'fulfilled' && Date.now() < deadlineAt) {
+    if (!pool.length && canRetryPrimary(primary) && Date.now() < deadlineAt) {
       const relaxed = await Promise.allSettled([generateOrsCandidateRoutes(activity, targetDistanceKm, { ...preferences, preferLoop: false }, startLocation, {
-        deadlineAt, seedOffset: 8, passId: 'fallback', calibrate: false,
+        deadlineAt, seedOffset: 16, passId: 'fallback', calibrate: false,
       })]);
       if (relaxed[0].status === 'fulfilled') pool = buildPool(relaxed[0].value.map(route => prepare(route)));
     }
   } else {
     const accurateCount = pool.filter(route => route.features.distanceDeltaKm <= accuracyKm &&
       (!route.features.isLoop || (route.features.backtrackingRatio ?? 0) <= 0.04)).length;
-    if (accurateCount < 3 && primary.status === 'fulfilled' && Date.now() < deadlineAt) {
+    if (accurateCount < 3 && canRetryPrimary(primary) && Date.now() < deadlineAt) {
       const extra = await Promise.allSettled([generateOrsCandidateRoutes(activity, targetDistanceKm, { ...preferences, preferLoop: false }, startLocation, {
-        deadlineAt, seedOffset: 4, passId: 'fallback', calibrate: false,
+        deadlineAt, seedOffset: 8, passId: 'fallback', calibrate: false,
       })]);
       if (extra[0].status === 'fulfilled') pool = buildPool([...pool, ...extra[0].value.map(route => prepare(route))]);
     }

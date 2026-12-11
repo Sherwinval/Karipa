@@ -6,10 +6,13 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/route_model.dart';
 import '../services/location_service.dart';
+import '../services/navigation_heading_tracker.dart';
+import '../services/route_progress_tracker.dart';
 import '../services/api_service.dart';
 import '../services/calorie_estimation_service.dart';
 import '../widgets/activity_confirmation_dialog.dart';
 import '../widgets/route_map_widget.dart';
+import '../widgets/map/navigation_bottom_hud.dart';
 import '../services/unit_preferences.dart';
 
 part 'active_tracking_view.dart';
@@ -47,6 +50,10 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
   RecordedPoint? _previousDistancePoint;
   final List<LatLng> _trackedLatLngs = [];
   LatLng? _currentPosition;
+  RecordedPoint? _navigationFix;
+  final _heading = NavigationHeadingTracker();
+  final _eta = NavigationEta();
+  RouteProgressTracker? _progress;
   DateTime? _lastAcceptedGpsAt;
   String? _locationMessage;
   static const _inaccurateFixMessage =
@@ -119,21 +126,24 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   }
 
-  String get _formattedEta {
-    return 'Unavailable';
-  }
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _hasStarted = !_isFreeRecording;
+    final route = widget.route;
+    if (!_isFreeRecording && route != null && route.coordinates.length > 1) {
+      final progress = RouteProgressTracker(route.coordinates);
+      if (progress.points.length > 1) _progress = progress;
+    }
 
     if (widget.initialPosition != null) {
       _currentPosition = LatLng(
         widget.initialPosition!.latitude,
         widget.initialPosition!.longitude,
       );
+      final fix = RecordedPoint.fromPosition(widget.initialPosition!);
+      if (fix.accuracy <= 30) _navigationFix = fix;
     }
 
     if (_hasStarted) _beginRecordingSession();
@@ -151,6 +161,7 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     _idempotencyKey = 'tracking-${_startedAt.toUtc().microsecondsSinceEpoch}';
     _activeStopwatch.start();
     _elapsedStopwatch.start();
+    if (_navigationFix case final fix?) _updateNavigation(fix);
     _startActiveTimer();
     unawaited(_startGpsStream());
     _gpsFreshnessTimer = Timer.periodic(const Duration(seconds: 5), (_) {
@@ -219,6 +230,7 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
           }
 
           _recordedGpsPoints.add(recordedPoint);
+          _updateNavigation(recordedPoint);
           _previousDistancePoint = recordedPoint;
           _trackedLatLngs.add(recordedPoint.toLatLng());
           _lastAcceptedGpsAt = recordedPoint.timestamp;
@@ -229,6 +241,13 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
         unawaited(_handleGpsStreamError());
       },
     );
+  }
+
+  void _updateNavigation(RecordedPoint fix) {
+    _navigationFix = fix;
+    _heading.update(fix);
+    _progress?.update(fix.toLatLng());
+    _eta.add(fix);
   }
 
   Future<void> _handleGpsStreamError() async {
@@ -276,6 +295,8 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     setState(() {
       _isPaused = !_isPaused;
       _previousDistancePoint = null;
+      _heading.resetMovement();
+      _eta.clear();
     });
     if (wasPaused) unawaited(_startGpsStream());
   }
@@ -293,6 +314,8 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     setState(() {
       _isPaused = true;
       _previousDistancePoint = null;
+      _heading.resetMovement();
+      _eta.clear();
       _locationMessage = _backgroundPauseMessage;
     });
   }

@@ -478,7 +478,6 @@ class AppTheme {
           ? GoogleFonts.inter(textStyle: style)
           : style.copyWith(fontFamily: 'Inter');
     }
-
     return TextTheme(
       displayLarge: display(48),
       displayMedium: display(40),

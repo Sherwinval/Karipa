@@ -81,6 +81,30 @@ function candidateEvaluation(ids: string[]): RouteCandidateEvaluation {
 }
 
 describe('route distance validation', () => {
+  it.each([true, false])('rejects forbidden road types before deduplication for loops=%s', isLoop => {
+    const safe = route('safe', 5, { isLoop });
+    const unsafe = ['motorway', 'motorway_link', 'Expressway', 'Tollway', 'Skyway'].map((roadType, index) => ({
+      ...safe, id: `unsafe-${index}`, features: { ...safe.features, roadTypes: [roadType] },
+    }));
+    expect(validateAndDeduplicateCandidateRoutes([...unsafe, safe], 5).map(item => item.id)).toEqual(['safe']);
+  });
+
+  it('keeps regular arterial, primary and secondary roads eligible', () => {
+    const safe = route('city', 5);
+    safe.features.roadTypes = ['primary', 'secondary', 'arterial'];
+    expect(validateAndDeduplicateCandidateRoutes([safe], 5)).toHaveLength(1);
+  });
+
+  it('never sends unsafe candidates to AI ranking when avoidance is disabled', async () => {
+    const unsafe = route('unsafe', 5);
+    unsafe.features.roadTypes = ['motorway_link'];
+    const aiRanker = vi.fn();
+    expect(await rankCandidateRoutes('cycling', 5, { avoidMajorRoads: false }, [unsafe], aiRanker)).toEqual([]);
+    expect(aiRanker).not.toHaveBeenCalled();
+    vi.stubEnv('AI_ROUTE_RANKING_ENABLED', 'false');
+    expect(await rankCandidateRoutes('running', 5, { avoidMajorRoads: false }, [unsafe])).toEqual([]);
+  });
+
   it('scales preferred and fallback distance ranges with the target', () => {
     delete process.env.ROUTE_MAX_DISTANCE_DEVIATION_KM;
     expect(getMaximumDistanceDeviationKm(7.5)).toBe(0.30);

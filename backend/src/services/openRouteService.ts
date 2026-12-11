@@ -12,9 +12,11 @@ async function directionalCandidate(
   seed: number, id: string, deadlineAt: number,
 ): Promise<CandidateRoute | null> {
   const origin: Coordinate = [start.longitude, start.latitude];
-  const destination = destinationCoordinate(origin, target * 0.65, (seed - 1) * 90 + (seed > 4 ? 45 : 0));
+  const bearing = seed > 8 ? (seed - 1) * 137.508 : (seed - 1) * 90 + (seed > 4 ? 45 : 0);
+  const destination = destinationCoordinate(origin, target * 0.65, bearing);
   const body = buildOrsDirectionsRequest(activity, target, preferences, start, seed, destination);
   body.coordinates = [origin, destination];
+  body.radiuses = body.radiuses.slice(0, 2);
   const timeout = () => Math.min(3500, Math.max(1, deadlineAt - Date.now()));
   const outbound = parseRoute(await requestDirections(activity, body, timeout()), activity, target, preferences,
     start, `${id}-outbound`, false, undefined, destination);
@@ -46,13 +48,14 @@ export async function generateOrsCandidateRoutes(
   const observations: { seed: number; constructionKm: number; route: CandidateRoute }[] = [];
   let lastError: unknown;
   let unavailable = false;
+  let unsafeRejected = false;
   const isLoop = preferences.preferLoop === true;
   const accurateCount = () => pool.filter(route => route.features.distanceDeltaKm <= preferredAccuracyKm(target) + 1e-9 &&
     (!route.features.isLoop || backtrackingRatio(route.geometry.coordinates) <= 0.04)).length;
   for (let pass = 0; pass < (calibrate ? 2 : 1) && accurateCount() < 3 && !unavailable; pass++) {
     if (Date.now() >= deadlineAt) break;
     const misses = observations.filter(({ route }) => Math.abs(route.distanceKm - target) > calibrationAccuracyKm(target));
-    const configs = pass === 1 && isLoop && misses.length
+    const configs = pass === 1 && isLoop && misses.length && !unsafeRejected
       ? misses.map(item => ({ seed: item.seed, constructionKm: item.constructionKm * target / item.route.distanceKm, calibrated: true }))
       : Array.from({ length: 4 }, (_, index) => ({ seed: seedOffset + pass * 4 + index + 1,
         constructionKm: target, calibrated: false }));
@@ -71,6 +74,7 @@ export async function generateOrsCandidateRoutes(
         if (!pool.some(route => geometriesOverlap(route.geometry.coordinates, result.value!.geometry.coordinates))) pool.push(result.value);
       } else if (result.status === 'rejected') {
         lastError = result.reason;
+        if (lastError instanceof RoutingServiceError && lastError.providerStatus === 'UNSAFE_ROAD') unsafeRejected = true;
         if (lastError instanceof RoutingServiceError && (lastError.statusCode === 429 || lastError.statusCode >= 500)) unavailable = true;
       }
     }

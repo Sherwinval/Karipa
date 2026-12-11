@@ -124,6 +124,7 @@ routeRouter.post('/generate', async (req, res) => {
     logStage('candidate_generation');
 
     const maximumDistanceDeviationKm = getMaximumDistanceDeviationKm(targetDistanceKm);
+    // Expressways and tollways are forbidden even when major-road avoidance is disabled.
     const validCandidates = validateAndDeduplicateCandidateRoutes(candidates, targetDistanceKm);
     logStage('validation');
     const rankedRoutes = await rankCandidateRoutes(

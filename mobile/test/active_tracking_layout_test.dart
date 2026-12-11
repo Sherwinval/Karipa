@@ -14,6 +14,8 @@ import 'package:karipa/models/route_model.dart';
 import 'package:karipa/screens/active_tracking_screen.dart';
 import 'package:karipa/services/unit_preferences.dart';
 import 'package:karipa/theme/app_theme.dart';
+import 'package:karipa/widgets/map/live_navigation_map.dart';
+import 'package:karipa/widgets/map/navigation_puck_marker.dart';
 import 'package:karipa/widgets/route_map_widget.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -31,6 +33,7 @@ void main() {
     await _withRecording(tester, autoStart: false, run: (context) async {
       expect(find.text('Ready'), findsOneWidget);
       expect(find.text('Start'), findsOneWidget);
+      expect(find.byType(LiveNavigationMap), findsNothing);
       expect(context.permissionChecks, 0);
       expect(context.streamStarts, 0);
       expect(
@@ -48,6 +51,8 @@ void main() {
       expect(context.permissionChecks, 0);
 
       await _tapVisible(tester, find.text('Start'));
+      expect(find.byType(LiveNavigationMap), findsOneWidget);
+      expect(find.text('Elapsed time'), findsOneWidget);
       expect(find.text('Pause'), findsOneWidget);
       expect(context.streamStarts, 1);
       expect(context.permissionChecks, greaterThan(0));
@@ -63,6 +68,8 @@ void main() {
     await _withRecording(tester, recordingMode: 'plan_route',
         run: (context) async {
       expect(find.text('Start'), findsNothing);
+      expect(find.byType(LiveNavigationMap), findsOneWidget);
+      expect(find.text('Remaining time'), findsOneWidget);
       expect(
           tester
               .widget<RouteMapWidget>(find.byType(RouteMapWidget))
@@ -71,7 +78,7 @@ void main() {
       expect(
           find.bySemanticsLabel('Recorded distance, 0.00 km'), findsOneWidget);
       await _tapVisible(tester, find.text('Activity details'));
-      expect(find.textContaining('Route progress is not map-matched.'),
+      expect(find.textContaining('Navigation progress is estimated from GPS'),
           findsOneWidget);
       expect(find.text('Pause'), findsOneWidget);
       expect(context.streamStarts, 1);
@@ -169,11 +176,12 @@ void main() {
       expect(tester.widget<RouteMapWidget>(map).trackedPoints, isEmpty);
       context.fix(latitude: 14.5995, accuracy: 5, secondsAgo: 2);
       await tester.pump();
+      expect(find.byType(NavigationPuckMarker), findsOneWidget);
       context.fix(latitude: 14.5996, accuracy: 5, secondsAgo: 1);
       await tester.pump();
       expect(find.text('Waiting for accurate GPS'), findsNothing);
       expect(tester.widget<RouteMapWidget>(map).trackedPoints, hasLength(2));
-      expect(tester.getSize(find.byTooltip('Recenter map')).shortestSide,
+      expect(tester.getSize(find.byTooltip('Switch to North-up')).shortestSide,
           greaterThanOrEqualTo(48));
 
       await _tapVisible(tester, find.text('Pause'));

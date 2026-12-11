@@ -18,11 +18,12 @@ abstract final class MapPolylineStyle {
     required List<LatLng> points,
     required Color color,
     required Color casing,
+    double width = strokeWidth,
   }) =>
       Polyline(
         points: points,
         color: color,
-        strokeWidth: strokeWidth,
+        strokeWidth: width,
         borderColor: casing,
         borderStrokeWidth: borderStrokeWidth,
         strokeCap: StrokeCap.round,
