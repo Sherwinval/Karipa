@@ -1,20 +1,28 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import { randomUUID } from 'node:crypto';
 import { prisma } from './lib/prisma.js';
 import { activityRouter } from './routes/activities.js';
 import { authRouter } from './routes/auth.js';
 import { aiRouter } from './routes/ai.js';
 import { validateRoutingConfig } from './config/routing.js';
 import { routeRouter } from './routes/routes.js';
+import { validateSessionConfig } from './lib/sessionToken.js';
 
 dotenv.config({ path: ['.env', '../.env'] });
+validateSessionConfig();
 validateRoutingConfig();
 
 const app = express();
 const port = Number(process.env.PORT || 3000);
+const instanceId = randomUUID();
 
-app.use(cors({ exposedHeaders: ['ETag'] }));
+app.use(cors({ exposedHeaders: ['ETag', 'X-Karipa-Instance'] }));
+app.use((_req, res, next) => {
+  res.setHeader('X-Karipa-Instance', instanceId);
+  next();
+});
 app.use(express.json({ limit: '5mb' }));
 app.use('/api/auth', authRouter);
 app.use('/api/activities', activityRouter);

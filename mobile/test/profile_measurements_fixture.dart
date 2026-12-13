@@ -50,6 +50,13 @@ Future<void> _profileFixture(
             if (request.method == 'PATCH' && patch != null) {
               return patch(request);
             }
+            if (request.url.path == '/api/health') {
+              return http.Response(
+                  '{"status":"ok","service":"karipa-backend"}', 200);
+            }
+            if (request.url.path == '/api/auth/refresh') {
+              return http.Response('{}', 401);
+            }
             if (get != null) return get();
             return http.Response('{"success":true,"profile":{}}', 200);
           }));

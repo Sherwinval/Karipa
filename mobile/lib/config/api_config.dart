@@ -10,15 +10,19 @@ import 'backend_discovery.dart';
 
 abstract interface class ApiSession {
   String? get token;
-  Future<void> validateBackend(Uri uri);
-  Future<void> expireSession(String rejectedToken);
+  int get sessionGeneration;
+  String? get rejectedBackend;
+  Future<void> validateBackend(String baseUrl);
+  Future<String?> renewSession(String baseUrl, String rejectedToken);
+  void pauseRemoteSync(String baseUrl, String? instance);
+  void resumeRemoteSync();
 }
 
 class SessionExpiredException implements Exception {
   const SessionExpiredException();
 
   static const message =
-      'Your session expired or belongs to another server. Please sign in again.';
+      'This backend could not verify your session. You are still signed in on this device.';
 
   @override
   String toString() => message;
@@ -67,10 +71,115 @@ class ApiConfig {
     String path,
     Future<http.Response> Function(Uri uri) request, {
     Duration timeout = const Duration(seconds: 30),
-    String? token,
   }) {
     final deadline = DateTime.now().add(timeout);
-    return _sendWithinBudget(path, request, deadline, token).timeout(timeout);
+    return _sendWithinBudget(path, request, deadline).timeout(timeout);
+  }
+
+  static Future<http.Response> sendAuthenticated(
+    String path,
+    Future<http.Response> Function(Uri uri, String token) request, {
+    Duration timeout = const Duration(seconds: 30),
+    required String token,
+  }) {
+    final sendRequest = _authenticated(path, request, token);
+    return send(path, sendRequest, timeout: timeout);
+  }
+
+  static Future<http.Response> Function(Uri) _authenticated(
+    String path,
+    Future<http.Response> Function(Uri, String) request,
+    String token, {
+    bool validation = false,
+  }) {
+    final auth = session;
+    final generation = auth?.sessionGeneration;
+    final matched = auth == null || auth.token == token;
+    final targetAtStart = _activeBaseUrl;
+    bool current() =>
+        matched &&
+        identical(auth, session) &&
+        auth?.sessionGeneration == generation;
+
+    return (uri) async {
+      if (!current()) throw const SessionExpiredException();
+      final url = uri.toString();
+      final base = url.substring(0, url.length - path.length);
+      // Backend activation already renewed and checked the replacement.
+      if (!validation &&
+          targetAtStart != base &&
+          auth?.rejectedBackend == base) {
+        throw const SessionExpiredException();
+      }
+      final sentToken = auth?.token ?? token;
+      var response = await request(uri, sentToken);
+      if (!current()) throw const SessionExpiredException();
+      if (isUnauthorized(response) && auth != null) {
+        final renewed = await auth.renewSession(base, sentToken);
+        if (!current()) throw const SessionExpiredException();
+        if (renewed != null) response = await request(uri, renewed);
+      }
+      if (!current()) throw const SessionExpiredException();
+      if (isUnauthorized(response)) {
+        if (_activeBaseUrl == null || _activeBaseUrl == base) {
+          auth?.pauseRemoteSync(base, response.headers['x-karipa-instance']);
+        }
+        throw const SessionExpiredException();
+      }
+      if (response.statusCode < 400 &&
+          (_activeBaseUrl == null || _activeBaseUrl == base)) {
+        auth?.resumeRemoteSync();
+      }
+      return response;
+    };
+  }
+
+  static Future<http.Response> validateSession(String base, String token) =>
+      _authenticated(
+        '/auth/me',
+        (uri, token) =>
+            http.get(uri, headers: {'Authorization': 'Bearer $token'}),
+        token,
+        validation: true,
+      )(Uri.parse('$base/auth/me'))
+          .timeout(const Duration(seconds: 6));
+
+  static Future<void> checkForCompatibleBackend(
+      String base, String? instance) async {
+    final auth = session;
+    final active = _activeBaseUrl;
+    if (active != null && active != base) {
+      await auth?.validateBackend(active);
+      return;
+    }
+    final client = http.Client();
+    try {
+      final health = await karipaBackendHealth(client, base, _healthTimeout);
+      if (!identical(auth, session) || auth?.rejectedBackend != base) return;
+      if (health != null && health.headers['x-karipa-instance'] != instance) {
+        await auth?.validateBackend(base);
+        return;
+      }
+      if (!_hasDiscovery) return;
+      if (health != null) {
+        final discovered = await _discoverFromWorker(client, base);
+        if (discovered != null &&
+            _cachedBaseUrl == base &&
+            _resolutionInFlight == null) {
+          _cachedBaseUrl = null;
+          await (_resolutionInFlight =
+              _rememberBackend(discovered).whenComplete(() {
+            _resolutionInFlight = null;
+          }));
+        }
+      } else {
+        await _resolveBaseUrl(failedBaseUrl: base);
+      }
+    } on ApiDiscoveryException {
+      // Keep the local session while discovery is unavailable.
+    } finally {
+      client.close();
+    }
   }
 
   static Duration _remaining(DateTime deadline) {
@@ -85,20 +194,17 @@ class ApiConfig {
     String path,
     Future<http.Response> Function(Uri uri) request,
     DateTime deadline,
-    String? token,
   ) async {
     final baseUrl = await _resolveBaseUrl();
     late final http.Response response;
     try {
-      response =
-          await _sendOnce(baseUrl, path, request, _remaining(deadline), token);
+      response = await _sendOnce(baseUrl, path, request, _remaining(deadline));
     } on IOException catch (error, stackTrace) {
       return _retryAfterConnectionFailure(
         baseUrl,
         path,
         request,
         deadline,
-        token,
         error,
         stackTrace,
       );
@@ -108,7 +214,6 @@ class ApiConfig {
         path,
         request,
         deadline,
-        token,
         error,
         stackTrace,
       );
@@ -118,7 +223,6 @@ class ApiConfig {
         path,
         request,
         deadline,
-        token,
         error,
         stackTrace,
       );
@@ -131,8 +235,7 @@ class ApiConfig {
     } on ApiDiscoveryException {
       return response;
     }
-    return _sendOnce(
-        refreshedBaseUrl, path, request, _remaining(deadline), token);
+    return _sendOnce(refreshedBaseUrl, path, request, _remaining(deadline));
   }
 
   static Future<http.Response> _retryAfterConnectionFailure(
@@ -140,14 +243,12 @@ class ApiConfig {
     String path,
     Future<http.Response> Function(Uri uri) request,
     DateTime deadline,
-    String? token,
     Object error,
     StackTrace stackTrace,
   ) async {
     if (!_hasDiscovery) Error.throwWithStackTrace(error, stackTrace);
     final refreshedBaseUrl = await _resolveBaseUrl(failedBaseUrl: baseUrl);
-    return _sendOnce(
-        refreshedBaseUrl, path, request, _remaining(deadline), token);
+    return _sendOnce(refreshedBaseUrl, path, request, _remaining(deadline));
   }
 
   static Future<String> _resolveBaseUrl({String? failedBaseUrl}) async {
@@ -195,19 +296,24 @@ class ApiConfig {
           'Could not find a running Karipa backend on Wi-Fi or through the tunnel. Check that the backend is running and try again.',
         );
       }
-      await preferences.setString(_cachedBaseUrlKey, discovered);
-      return await _activateBackend(discovered);
+      return await _rememberBackend(discovered);
     } finally {
       if (!stop.isCompleted) stop.complete();
       client.close();
     }
   }
 
+  static Future<String> _rememberBackend(String url) async {
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.setString(_cachedBaseUrlKey, url);
+    return _activateBackend(url);
+  }
+
   static Future<String> _activateBackend(String url) async {
     final previous = _activeBaseUrl;
     _activeBaseUrl = url;
     if (previous != null && previous != url) {
-      await session?.validateBackend(Uri.parse('$url/auth/me'));
+      await session?.validateBackend(url);
     }
     return _cachedBaseUrl = url;
   }
@@ -295,27 +401,8 @@ class ApiConfig {
     String path,
     Future<http.Response> Function(Uri uri) request,
     Duration timeout,
-    String? token,
-  ) async {
-    final auth = session;
-    if (token != null && auth != null && auth.token != token) {
-      throw const SessionExpiredException();
-    }
-    final uri = Uri.parse('$baseUrl$path');
-    final response = await request(uri).timeout(timeout);
-    if (token != null) {
-      if (isUnauthorized(response)) {
-        if (_activeBaseUrl == null || _activeBaseUrl == baseUrl) {
-          await auth?.expireSession(token);
-        }
-        throw const SessionExpiredException();
-      }
-      if (auth != null && auth.token != token) {
-        throw const SessionExpiredException();
-      }
-    }
-    return response;
-  }
+  ) =>
+      request(Uri.parse('$baseUrl$path')).timeout(timeout);
 
   static bool isUnauthorized(http.Response response) {
     if (response.statusCode == 401) return true;

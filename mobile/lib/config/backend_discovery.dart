@@ -10,6 +10,13 @@ Future<bool> isKaripaBackend(
   http.Client client,
   String baseUrl,
   Duration timeout,
+) async =>
+    await karipaBackendHealth(client, baseUrl, timeout) != null;
+
+Future<http.Response?> karipaBackendHealth(
+  http.Client client,
+  String baseUrl,
+  Duration timeout,
 ) async {
   try {
     final response = await (() async {
@@ -18,19 +25,21 @@ Future<bool> isKaripaBackend(
       return http.Response.fromStream(await client.send(request));
     })()
         .timeout(timeout);
-    if (response.statusCode != 200) return false;
+    if (response.statusCode != 200) return null;
     final body = jsonDecode(response.body);
     return body is Map &&
-        body['status'] == 'ok' &&
-        body['service'] == 'karipa-backend';
+            body['status'] == 'ok' &&
+            body['service'] == 'karipa-backend'
+        ? response
+        : null;
   } on IOException {
-    return false;
+    return null;
   } on http.ClientException {
-    return false;
+    return null;
   } on TimeoutException {
-    return false;
+    return null;
   } on FormatException {
-    return false;
+    return null;
   }
 }
 

@@ -25,7 +25,6 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   bool _isLoading = true;
   bool _active = false;
   bool _guest = false;
-  bool _needsSignIn = false;
   int _activityIndex = 0;
   static const _activityTabs = [
     'All',
@@ -82,7 +81,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   }
 
   void _tick() {
-    if (!mounted || !_active || _guest || _needsSignIn) return;
+    if (!mounted || !_active || _guest) return;
     final board = _board;
     if (board == null) return;
     if (!_now.isBefore(board.nextResetAt) &&
@@ -106,7 +105,6 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
       _guest = guest;
       _isLoading = !guest;
       _error = null;
-      _needsSignIn = false;
       // Expired ranks must never carry over while the reset request is pending.
       if (guest ||
           session != _loadedSession ||
@@ -127,7 +125,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     } on SessionExpiredException {
       if (!mounted || requestId != _requestId) return;
       setState(() {
-        _needsSignIn = true;
+        _error = SessionExpiredException.message;
         _isLoading = false;
         _board = null;
       });
@@ -178,8 +176,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
         actions: [
           IconButton(
             tooltip: 'Refresh leaderboard',
-            onPressed:
-                _isLoading || _guest || _needsSignIn ? null : _loadLeaderboard,
+            onPressed: _isLoading || _guest ? null : _loadLeaderboard,
             icon: const Icon(Icons.refresh),
           )
         ],
@@ -214,7 +211,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                             _activityIndex = index;
                             _board = null;
                           });
-                          if (!_needsSignIn) _loadLeaderboard();
+                          _loadLeaderboard();
                         },
                       ),
                     ),
@@ -273,16 +270,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                   ),
                   const SizedBox(height: 16),
                   if (!pinSummary && summary != null) summary,
-                  if (_needsSignIn)
-                    KaripaFeedback(
-                      title: 'Sign in again',
-                      message:
-                          'Your session has ended. Sign in again to see this week’s rankings and compete for a spot.',
-                      kind: FeedbackKind.information,
-                      actionLabel: 'Sign in',
-                      onAction: () => Navigator.pushNamed(context, '/login'),
-                    )
-                  else if (_guest)
+                  if (_guest)
                     KaripaFeedback(
                       title: 'Join the weekly leaderboard',
                       message:

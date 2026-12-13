@@ -53,56 +53,14 @@ void main() {
   );
 }
 
-class KaripaApp extends StatefulWidget {
+class KaripaApp extends StatelessWidget {
   const KaripaApp({super.key});
-
-  @override
-  State<KaripaApp> createState() => _KaripaAppState();
-}
-
-class _KaripaAppState extends State<KaripaApp> {
-  final _navigatorKey = GlobalKey<NavigatorState>();
-  late final AuthService _auth;
-  bool _expiryPromptScheduled = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _auth = context.read<AuthService>()..addListener(_onAuthChanged);
-    _onAuthChanged();
-  }
-
-  void _onAuthChanged() {
-    if (!_auth.sessionExpired) {
-      _expiryPromptScheduled = false;
-      return;
-    }
-    if (_expiryPromptScheduled) return;
-    _expiryPromptScheduled = true;
-    final binding = WidgetsBinding.instance;
-    binding.addPostFrameCallback((_) {
-      if (!mounted || !_auth.sessionExpired) return;
-      _navigatorKey.currentState?.pushNamedAndRemoveUntil(
-        '/login',
-        (_) => false,
-        arguments: {'sessionExpired': true},
-      );
-    });
-    binding.ensureVisualUpdate();
-  }
-
-  @override
-  void dispose() {
-    _auth.removeListener(_onAuthChanged);
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
     final themeService = Provider.of<ThemeService>(context);
 
     return MaterialApp(
-      navigatorKey: _navigatorKey,
       title: 'Karipa',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
@@ -118,9 +76,7 @@ class _KaripaAppState extends State<KaripaApp> {
 
           case '/login':
             return MaterialPageRoute(
-              builder: (_) => LoginScreen(
-                sessionExpired: args?['sessionExpired'] == true,
-              ),
+              builder: (_) => const LoginScreen(),
             );
 
           case '/register':

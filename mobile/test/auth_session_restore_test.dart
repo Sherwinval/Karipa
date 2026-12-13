@@ -9,13 +9,19 @@ void main() {
   testWidgets('restores a saved login before routing from the splash screen',
       (tester) async {
     SharedPreferences.setMockInitialValues({
-      'token': 'saved-jwt',
-      'userId': 'user-123',
-      'name': 'Karipa User',
+      'jwt_token': 'saved-jwt',
+      'user_id': 'user-123',
+      'user_name': 'Karipa User',
+      'user_email': 'runner@example.com',
+      'is_verified': true,
+      'height': 173.0,
+      'weight': 65.0,
+      'profilePhoto': 'data:image/png;base64,aGVsbG8=',
       'isGuest': false,
     });
 
     final auth = AuthService();
+    addTearDown(auth.dispose);
     await tester.pumpWidget(
       ChangeNotifierProvider<AuthService>.value(
         value: auth,
@@ -36,6 +42,13 @@ void main() {
     expect(auth.token, 'saved-jwt');
     expect(auth.userId, 'user-123');
     expect(auth.name, 'Karipa User');
+    expect(auth.email, 'runner@example.com');
+    expect(auth.isVerified, isTrue);
+    expect(auth.cachedProfile, {
+      'heightCm': 173.0,
+      'weightKg': 65.0,
+      'photoData': 'data:image/png;base64,aGVsbG8=',
+    });
     expect(find.text('Home screen'), findsOneWidget);
     expect(find.text('Login screen'), findsNothing);
   });

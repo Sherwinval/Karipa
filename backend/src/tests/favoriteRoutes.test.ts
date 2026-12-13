@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.stubEnv('JWT_SECRET', 'test-secret');
   vi.stubEnv('LOCATION_DATA_ENCRYPTION_KEY', Buffer.alloc(32, 5).toString('base64'));
   token = jwt.sign({}, process.env.JWT_SECRET!, { subject: '7' });
-  mocks.user.mockResolvedValue({ sessionVersion: 0 });
+  mocks.user.mockResolvedValue({ id: 7n, sessionVersion: 0 });
   mocks.findMany.mockResolvedValue([]);
   mocks.findUnique.mockResolvedValue(null);
   mocks.findFirst.mockResolvedValue(null);

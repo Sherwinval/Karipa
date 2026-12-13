@@ -1,7 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+
 import 'package:http/http.dart' as http;
+
 import '../config/api_config.dart';
 import 'api_transport.dart';
+import 'auth_service.dart';
 
 class ProfileApi {
   static String? _profileEtag;
@@ -10,149 +15,102 @@ class ProfileApi {
     _profileEtag = null;
   }
 
-  static void _rememberProfileVersion(http.Response response) {
-    _profileEtag = response.headers['etag'] ?? _profileEtag;
+  static AuthService? get _auth {
+    final session = ApiConfig.session;
+    return session is AuthService ? session : null;
   }
 
   static Future<Map<String, dynamic>> getProfile() async {
-    final token = await ApiTransport.getToken();
-    if (token == null || token.isEmpty) {
-      return {'heightCm': null, 'weightKg': null};
+    final auth = _auth;
+    final cached = auth?.cachedProfile ?? const <String, dynamic>{};
+    if (auth?.remoteSyncPaused == true) return cached;
+    try {
+      return await _request() ?? {'heightCm': null, 'weightKg': null};
+    } on SessionExpiredException {
+      return auth?.cachedProfile ?? cached;
+    } on ApiDiscoveryException {
+      if (cached.isNotEmpty) return cached;
+      rethrow;
+    } on IOException {
+      if (cached.isNotEmpty) return cached;
+      rethrow;
+    } on http.ClientException {
+      if (cached.isNotEmpty) return cached;
+      rethrow;
+    } on TimeoutException {
+      if (cached.isNotEmpty) return cached;
+      rethrow;
     }
-
-    final response = await ApiConfig.send(
-      '/auth/profile',
-      (uri) => http.get(
-        uri,
-        headers: ApiTransport.headers(token),
-      ),
-      timeout: const Duration(seconds: 20),
-      token: token,
-    );
-    if (response.statusCode == 200) _rememberProfileVersion(response);
-    if (response.statusCode != 200) {
-      throw Exception(ApiTransport.responseMessage(
-          response, 'Failed to load profile measurements'));
-    }
-    final data = jsonDecode(response.body);
-    if (data is! Map || data['success'] != true || data['profile'] is! Map) {
-      throw Exception('The server returned an invalid profile response');
-    }
-    return Map<String, dynamic>.from(data['profile'] as Map);
   }
 
-  static Future<Map<String, dynamic>?> refreshProfileIfChanged() async {
-    final token = await ApiTransport.getToken();
-    if (token == null || token.isEmpty) return null;
-
-    final response = await ApiConfig.send(
-      '/auth/profile',
-      (uri) => http.get(uri, headers: {
-        ...ApiTransport.headers(token),
-        if (_profileEtag != null) 'If-None-Match': _profileEtag!,
-      }),
-      timeout: const Duration(seconds: 20),
-      token: token,
-    );
-    if (response.statusCode == 304) return null;
-    if (response.statusCode != 200) {
-      throw Exception(
-          ApiTransport.responseMessage(response, 'Failed to refresh profile'));
-    }
-    _rememberProfileVersion(response);
-    final data = jsonDecode(response.body);
-    if (data is! Map || data['success'] != true || data['profile'] is! Map) {
-      throw Exception('The server returned an invalid profile response');
-    }
-    return Map<String, dynamic>.from(data['profile'] as Map);
-  }
+  static Future<Map<String, dynamic>?> refreshProfileIfChanged() =>
+      _request(conditional: true);
 
   static Future<Map<String, dynamic>> updateProfile({
     required double? heightCm,
     required double? weightKg,
+  }) =>
+      _update({'heightCm': heightCm, 'weightKg': weightKg}, 'measurements');
+
+  static Future<Map<String, dynamic>> updateProfileName(String name) =>
+      _update({'name': name}, 'name');
+
+  static Future<Map<String, dynamic>> updateProfilePhoto(String photoData) =>
+      _update({'photoData': photoData}, 'photo');
+
+  static Future<Map<String, dynamic>> _update(
+      Map<String, dynamic> body, String field) async {
+    final profile = await _request(
+      body: body,
+      failure: 'Failed to save profile $field',
+      timeout: field == 'photo'
+          ? const Duration(seconds: 30)
+          : const Duration(seconds: 20),
+    );
+    if (profile == null) {
+      throw Exception('Sign in to save your profile $field.');
+    }
+    return profile;
+  }
+
+  static Future<Map<String, dynamic>?> _request({
+    bool conditional = false,
+    Map<String, dynamic>? body,
+    String failure = 'Failed to load profile measurements',
+    Duration timeout = const Duration(seconds: 20),
   }) async {
+    final auth = _auth;
+    final generation = auth?.sessionGeneration;
     final token = await ApiTransport.getToken();
-    if (token == null || token.isEmpty) {
-      throw Exception('Sign in to save profile measurements.');
-    }
+    if (token == null || token.isEmpty) return null;
 
-    final response = await ApiConfig.send(
+    final response = await ApiConfig.sendAuthenticated(
       '/auth/profile',
-      (uri) => http.patch(
-        uri,
-        headers: ApiTransport.headers(token),
-        body: jsonEncode({'heightCm': heightCm, 'weightKg': weightKg}),
-      ),
-      timeout: const Duration(seconds: 20),
+      (uri, token) => body == null
+          ? http.get(uri, headers: {
+              ...ApiTransport.headers(token),
+              if (conditional && _profileEtag != null)
+                'If-None-Match': _profileEtag!,
+            })
+          : http.patch(uri,
+              headers: ApiTransport.headers(token), body: jsonEncode(body)),
+      timeout: timeout,
       token: token,
     );
-    if (response.statusCode == 200) _rememberProfileVersion(response);
+    if (conditional && response.statusCode == 304) return null;
     if (response.statusCode != 200) {
-      throw Exception(ApiTransport.responseMessage(
-          response, 'Failed to save profile measurements'));
+      throw Exception(ApiTransport.responseMessage(response, failure));
     }
     final data = jsonDecode(response.body);
     if (data is! Map || data['success'] != true || data['profile'] is! Map) {
       throw Exception('The server returned an invalid profile response');
     }
-    return Map<String, dynamic>.from(data['profile'] as Map);
-  }
-
-  static Future<Map<String, dynamic>> updateProfileName(String name) async {
-    final token = await ApiTransport.getToken();
-    if (token == null || token.isEmpty) {
-      throw Exception('Sign in to save your profile name.');
+    final profile = Map<String, dynamic>.from(data['profile'] as Map);
+    if (!identical(auth, _auth) || generation != auth?.sessionGeneration) {
+      throw const SessionExpiredException();
     }
-
-    final response = await ApiConfig.send(
-      '/auth/profile',
-      (uri) => http.patch(
-        uri,
-        headers: ApiTransport.headers(token),
-        body: jsonEncode({'name': name}),
-      ),
-      timeout: const Duration(seconds: 20),
-      token: token,
-    );
-    if (response.statusCode == 200) _rememberProfileVersion(response);
-    if (response.statusCode != 200) {
-      throw Exception(ApiTransport.responseMessage(
-          response, 'Failed to save profile name'));
-    }
-    final data = jsonDecode(response.body);
-    if (data is! Map || data['success'] != true || data['profile'] is! Map) {
-      throw Exception('The server returned an invalid profile response');
-    }
-    return Map<String, dynamic>.from(data['profile'] as Map);
-  }
-
-  static Future<Map<String, dynamic>> updateProfilePhoto(
-    String photoData,
-  ) async {
-    final token = await ApiTransport.getToken();
-    if (token == null || token.isEmpty) {
-      throw Exception('Sign in to save your profile photo.');
-    }
-
-    final response = await ApiConfig.send(
-      '/auth/profile',
-      (uri) => http.patch(
-        uri,
-        headers: ApiTransport.headers(token),
-        body: jsonEncode({'photoData': photoData}),
-      ),
-      timeout: const Duration(seconds: 30),
-      token: token,
-    );
-    if (response.statusCode == 200) _rememberProfileVersion(response);
-    if (response.statusCode != 200) {
-      throw Exception(ApiTransport.responseMessage(
-          response, 'Failed to save profile photo'));
-    }
-    final data = jsonDecode(response.body);
-    if (data is! Map || data['success'] != true || data['profile'] is! Map) {
-      throw Exception('The server returned an invalid profile response');
-    }
-    return Map<String, dynamic>.from(data['profile'] as Map);
+    _profileEtag = response.headers['etag'] ?? _profileEtag;
+    await auth?.cacheProfile(profile);
+    return profile;
   }
 }

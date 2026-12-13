@@ -43,15 +43,13 @@ class ApiService {
     required double longitude,
     String? additionalNotes,
   }) async {
-    final token = await ApiTransport.getToken();
-    final headers = ApiTransport.headers(token);
     late final http.Response response;
     try {
       response = await ApiConfig.send(
         '/routes/generate',
         (uri) => http.post(
           uri,
-          headers: headers,
+          headers: ApiTransport.headers(null),
           body: jsonEncode({
             'activity': activity.toLowerCase(),
             'targetDistanceKm': targetDistanceKm,
@@ -65,7 +63,6 @@ class ApiService {
           }),
         ),
         timeout: const Duration(seconds: 20),
-        token: token,
       );
     } on http.ClientException {
       throw Exception(
@@ -156,12 +153,11 @@ class ApiService {
     final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return false;
 
-    final headers = ApiTransport.headers(token);
-    final response = await ApiConfig.send(
+    final response = await ApiConfig.sendAuthenticated(
       '/routes',
-      (uri) => http.post(
+      (uri, requestToken) => http.post(
         uri,
-        headers: headers,
+        headers: ApiTransport.headers(requestToken),
         body: jsonEncode({
           'activityType': route.activityType,
           'distanceKm': route.distanceKm,
@@ -180,10 +176,10 @@ class ApiService {
     final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return _getLocalActivities();
 
-    final headers = ApiTransport.headers(token);
-    final response = await ApiConfig.send(
+    final response = await ApiConfig.sendAuthenticated(
       '/activities',
-      (uri) => http.get(uri, headers: headers),
+      (uri, requestToken) =>
+          http.get(uri, headers: ApiTransport.headers(requestToken)),
       token: token,
     );
 
@@ -208,13 +204,13 @@ class ApiService {
       throw const AuthenticationRequiredException();
     }
 
-    final response = await ApiConfig.send(
+    final response = await ApiConfig.sendAuthenticated(
       '/activities/leaderboard/weekly',
-      (uri) => http.get(
+      (uri, requestToken) => http.get(
         activityType == null
             ? uri
             : uri.replace(queryParameters: {'activityType': activityType}),
-        headers: ApiTransport.headers(token),
+        headers: ApiTransport.headers(requestToken),
       ),
       timeout: const Duration(seconds: 20),
       token: token,
@@ -236,10 +232,10 @@ class ApiService {
     final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return null;
 
-    final headers = ApiTransport.headers(token);
-    final response = await ApiConfig.send(
+    final response = await ApiConfig.sendAuthenticated(
       '/activities/$id',
-      (uri) => http.get(uri, headers: headers),
+      (uri, requestToken) =>
+          http.get(uri, headers: ApiTransport.headers(requestToken)),
       token: token,
     );
 
@@ -268,10 +264,10 @@ class ApiService {
     final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return false;
 
-    final headers = ApiTransport.headers(token);
-    final response = await ApiConfig.send(
+    final response = await ApiConfig.sendAuthenticated(
       '/activities/$id',
-      (uri) => http.delete(uri, headers: headers),
+      (uri, requestToken) =>
+          http.delete(uri, headers: ApiTransport.headers(requestToken)),
       token: token,
     );
     if (response.statusCode == 200) {
@@ -344,12 +340,11 @@ class ApiService {
       return {'success': true, 'localOnly': true};
     }
 
-    final headers = ApiTransport.headers(token);
-    final response = await ApiConfig.send(
+    final response = await ApiConfig.sendAuthenticated(
       '/activities',
-      (uri) => http.post(
+      (uri, requestToken) => http.post(
         uri,
-        headers: headers,
+        headers: ApiTransport.headers(requestToken),
         body: jsonEncode({
           'activityType': activityType.toLowerCase(),
           'recordingMode': recordingMode,

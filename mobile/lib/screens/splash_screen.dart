@@ -32,10 +32,7 @@ class _SplashScreenState extends State<SplashScreen>
 
   Future<void> _checkSession() async {
     final auth = Provider.of<AuthService>(context, listen: false);
-    await Future.wait([
-      Future<void>.delayed(const Duration(milliseconds: 1600)),
-      auth.initialized,
-    ]);
+    await auth.initialized;
     if (!mounted) return;
 
     if (auth.isAuthenticated || auth.isGuest) {

@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { sendOtpEmail } from '../services/emailService.js';
 import crypto from 'crypto';
-import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
+import { requireAuth, requireRefreshAuth, type AuthenticatedRequest } from '../middleware/auth.js';
+import { signSession, type SessionUser } from '../lib/sessionToken.js';
+import type { User } from '@prisma/client';
 import { passwordRecoveryRouter } from './passwordRecovery.js';
 
 const credentialsSchema = z.object({ 
@@ -32,10 +33,23 @@ async function getProfileUpdatedAt(userId: bigint): Promise<Date | null> {
   return rows[0]?.updatedAt ?? null;
 }
 
-function getJwtSecret(): string {
-  const secret = process.env.JWT_SECRET;
-  if (!secret) throw new Error('JWT_SECRET is not configured');
-  return secret;
+function sessionResponse(user: SessionUser) {
+  return {
+    success: true,
+    token: signSession(user),
+    userId: user.id.toString(),
+    email: user.email,
+    name: user.name,
+    isVerified: user.isVerified,
+  };
+}
+
+function initialProfile(user: User) {
+  return {
+    heightCm: user.heightCm === null ? null : Number(user.heightCm),
+    weightKg: user.weightKg === null ? null : Number(user.weightKg),
+    photoData: user.photoData,
+  };
 }
 
 const generateOtp = () => {
@@ -132,8 +146,7 @@ authRouter.post('/verify-otp', async (req, res) => {
       data: { isVerified: true, otp: null, otpExpiresAt: null }
     });
     
-    const token = jwt.sign({ sessionVersion: updatedUser.sessionVersion }, getJwtSecret(), { subject: updatedUser.id.toString(), expiresIn: '7d' });
-    res.json({ success: true, message: 'Email verified successfully', token, userId: updatedUser.id.toString(), name: updatedUser.name });
+    res.json({ ...sessionResponse(updatedUser), message: 'Email verified successfully', profile: initialProfile(updatedUser) });
   } catch (error) {
     console.error('OTP Verification error:', error);
     res.status(500).json({ success: false, message: 'Internal server error' });
@@ -198,12 +211,16 @@ authRouter.post('/login', async (req, res) => {
       return;
     }
     
-    const token = jwt.sign({ sessionVersion: user.sessionVersion }, getJwtSecret(), { subject: user.id.toString(), expiresIn: '7d' });
-    res.json({ success: true, token, userId: user.id.toString(), name: user.name });
+    res.json({ ...sessionResponse(user), profile: initialProfile(user) });
   } catch (error) {
     console.error('Login error:', error);
     res.status(500).json({ success: false, message: 'Internal server error' });
   }
+});
+
+authRouter.post('/refresh', requireRefreshAuth, (req: AuthenticatedRequest, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(sessionResponse(req.sessionUser!));
 });
 
 authRouter.get('/me', requireAuth, async (req: AuthenticatedRequest, res) => {

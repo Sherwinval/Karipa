@@ -27,8 +27,9 @@ class FavoriteRoutesProvider extends ChangeNotifier {
   String? _session;
   int _version = 0;
   bool _disposed = false;
-  String get _currentSession =>
-      auth.isAuthenticated ? '${auth.userId}:${auth.token}' : 'guest';
+  String get _currentSession => auth.isAuthenticated
+      ? '${auth.sessionGeneration}:${auth.email ?? auth.userId}'
+      : 'guest';
   String? get _token => auth.isAuthenticated ? auth.token : null;
 
   void _authChanged() {
@@ -50,14 +51,14 @@ class FavoriteRoutesProvider extends ChangeNotifier {
   Future<Map<String, dynamic>> _request(
       String method, String path, String token,
       [Map<String, dynamic>? body]) async {
-    final response = await ApiConfig.send(
+    final response = await ApiConfig.sendAuthenticated(
         path,
-        (uri) => _client
+        (uri, requestToken) => _client
             .send(
               http.Request(method, uri)
                 ..headers.addAll({
                   'Content-Type': 'application/json',
-                  'Authorization': 'Bearer $token'
+                  'Authorization': 'Bearer $requestToken'
                 })
                 ..body = body == null ? '' : jsonEncode(body),
             )

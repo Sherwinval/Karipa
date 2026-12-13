@@ -274,7 +274,7 @@ void main() {
       expect(sentEtag, '"profile-v1"');
       expect(find.text('Updated Runner'), findsOneWidget);
       expect(authService.name, 'Updated Runner');
-      expect(preferences.getString('name'), 'Updated Runner');
+      expect(preferences.getString('user_name'), 'Updated Runner');
       expect(find.text('180 cm'), findsOneWidget);
       expect(find.byType(TextFormField), findsNothing);
 
@@ -282,7 +282,8 @@ void main() {
     }, () => mockClient);
   });
 
-  testWidgets('profile polling stops after the first unauthorized response',
+  testWidgets(
+      'profile polling pauses without signing out after an unauthorized response',
       (tester) async {
     var calls = 0;
     await _profileFixture(tester, get: () async {
@@ -295,8 +296,12 @@ void main() {
       await tester.pump(AuthService.profileSyncInterval);
       await tester.pumpAndSettle();
       expect(calls, 2);
-      expect(
-          (await SharedPreferences.getInstance()).getString('token'), isNull);
+      final auth =
+          tester.element(find.byType(ProfileScreen)).read<AuthService>();
+      expect(auth.remoteSyncPaused, isTrue);
+      expect(auth.isAuthenticated, isTrue);
+      expect((await SharedPreferences.getInstance()).getString('jwt_token'),
+          'test-token');
       await tester.pump(AuthService.profileSyncInterval * 3);
       await tester.pumpAndSettle();
       expect(calls, 2);
@@ -378,7 +383,7 @@ void main() {
       final preferences = await SharedPreferences.getInstance();
       expect(savedRequest, {'name': 'Taylor Runner'});
       expect(authService.name, 'Taylor Runner');
-      expect(preferences.getString('name'), 'Taylor Runner');
+      expect(preferences.getString('user_name'), 'Taylor Runner');
     }, () => mockClient);
   });
 

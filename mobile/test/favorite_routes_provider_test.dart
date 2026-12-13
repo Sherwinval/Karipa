@@ -144,6 +144,7 @@ void main() {
     final provider = FavoriteRoutesProvider(auth,
         client: MockClient((_) => response.future));
     await Future<void>.delayed(Duration.zero);
+    await auth.logout();
     await auth.continueAsGuest();
     await Future<void>.delayed(Duration.zero);
     expect(provider.favorites.single.id, 'guest-route');

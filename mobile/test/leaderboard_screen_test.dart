@@ -100,23 +100,21 @@ Future<void> mount(WidgetTester tester,
 }
 
 void main() {
-  testWidgets(
-      'expired session offers sign in instead of retrying an invalid token',
+  testWidgets('rejected authentication keeps the leaderboard in the app',
       (tester) async {
-    var requests = 0;
+    final paths = <String>[];
     await http.runWithClient(() async {
       await mount(tester);
-      expect(find.text('Sign in again'), findsOneWidget);
-      expect(find.text('Invalid or expired token'), findsNothing);
-      expect(find.text('Retry'), findsNothing);
-      await tester.tap(find.text('Sign in'));
-      await tester.pumpAndSettle();
-      expect(find.text('Login destination'), findsOneWidget);
-      expect(requests, 1);
+      expect(find.text('Could not load the leaderboard'), findsOneWidget);
+      expect(find.textContaining('still signed in'), findsOneWidget);
+      expect(find.text('Sign in'), findsNothing);
+      expect(find.text('Login destination'), findsNothing);
+      expect(
+          paths, ['/api/activities/leaderboard/weekly', '/api/auth/refresh']);
       await tester.pumpWidget(const SizedBox());
     },
-        () => MockClient((_) async {
-              requests++;
+        () => MockClient((request) async {
+              paths.add(request.url.path);
               return http.Response(
                   jsonEncode({'message': 'Invalid or expired token'}), 401);
             }));

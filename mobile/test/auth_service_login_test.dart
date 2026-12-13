@@ -26,6 +26,7 @@ void main() {
   test('reports an unavailable tunnel response instead of a JSON error',
       () async {
     final auth = AuthService();
+    addTearDown(auth.dispose);
     await auth.initialized;
 
     final result = await http.runWithClient(
@@ -56,6 +57,7 @@ void main() {
 
   test('persists a successful login response', () async {
     final auth = AuthService();
+    addTearDown(auth.dispose);
     await auth.initialized;
 
     final result = await http.runWithClient(
@@ -85,6 +87,12 @@ void main() {
             'token': 'saved-token',
             'userId': 'user-123',
             'name': 'Karipa User',
+            'isVerified': true,
+            'profile': {
+              'heightCm': 175.5,
+              'weightKg': 72,
+              'photoData': 'data:image/png;base64,aGVsbG8=',
+            },
           }),
           200,
         );
@@ -94,6 +102,14 @@ void main() {
     expect(result['success'], isTrue);
     expect(auth.isAuthenticated, isTrue);
     final preferences = await SharedPreferences.getInstance();
-    expect(preferences.getString('token'), 'saved-token');
+    expect(preferences.getString('jwt_token'), 'saved-token');
+    expect(preferences.getString('user_id'), 'user-123');
+    expect(preferences.getString('user_email'), 'user@example.com');
+    expect(preferences.getString('user_name'), 'Karipa User');
+    expect(preferences.getBool('is_verified'), isTrue);
+    expect(preferences.getDouble('height'), 175.5);
+    expect(preferences.getDouble('weight'), 72);
+    expect(preferences.getString('profilePhoto'),
+        'data:image/png;base64,aGVsbG8=');
   });
 }

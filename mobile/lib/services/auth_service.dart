@@ -1,34 +1,42 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
 import 'api_transport.dart';
 import '../config/api_config.dart';
+import 'device_session.dart';
 
 class AuthService extends ChangeNotifier implements ApiSession {
   static const profileSyncInterval = Duration(seconds: 15);
 
-  bool _isAuthenticated = false;
-  bool _isGuest = false;
-  bool _sessionExpired = false;
+  DeviceSession _device = DeviceSession();
+  late SharedPreferences _prefs;
+  bool _remoteSyncPaused = false;
+  String? _rejectedBackend;
+  String? _rejectedInstance;
   bool _isSyncingProfile = false;
   bool _disposed = false;
   DateTime? _lastProfileSyncAttempt;
-  String? _token;
-  String? _userId;
-  String? _name;
+  final _renewals = <(String, String), Future<String?>>{};
   late final Future<void> initialized;
 
-  bool get isAuthenticated => _isAuthenticated;
-  bool get isGuest => _isGuest;
-  bool get sessionExpired => _sessionExpired;
+  bool get isAuthenticated => token?.isNotEmpty == true;
+  bool get isGuest => _device.isGuest;
+  bool get remoteSyncPaused => _remoteSyncPaused;
   @override
-  String? get token => _token;
-  String? get userId => _userId;
-  String? get name => _name;
+  String? get rejectedBackend => _rejectedBackend;
+  @override
+  String? get token => _device.token;
+  String? get userId => _device.userId;
+  String? get name => _device.name;
+  String? get email => _device.email;
+  bool get isVerified => _device.isVerified;
+  Map<String, dynamic> get cachedProfile => Map.unmodifiable(_device.profile);
+  int _sessionGeneration = 0;
+  @override
+  int get sessionGeneration => _sessionGeneration;
 
   AuthService() {
     initialized = _loadAuthStatus();
@@ -36,76 +44,118 @@ class AuthService extends ChangeNotifier implements ApiSession {
   }
 
   Future<void> _loadAuthStatus() async {
-    final prefs = await SharedPreferences.getInstance();
-    _token = prefs.getString('token');
-    _userId = prefs.getString('userId');
-    _name = prefs.getString('name');
-    _isGuest = prefs.getBool('isGuest') ?? false;
-
-    if (_token?.isNotEmpty == true) {
-      _isAuthenticated = true;
-    } else if (_isGuest && _name == null) {
-      _name = 'Guest';
-    }
+    _prefs = await SharedPreferences.getInstance();
+    _device = DeviceSession.restore(_prefs);
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> _saveAuthStatus() async {
-    final prefs = await SharedPreferences.getInstance();
-    await Future.wait([
-      _token == null
-          ? prefs.remove('token')
-          : prefs.setString('token', _token!),
-      _userId == null
-          ? prefs.remove('userId')
-          : prefs.setString('userId', _userId!),
-      _name == null ? prefs.remove('name') : prefs.setString('name', _name!),
-      prefs.setBool('isGuest', _isGuest),
-    ]);
+  Future<void> _startSession(Map<dynamic, dynamic> data, String email) async {
+    final newToken = data['token'];
+    if (newToken is! String || newToken.isEmpty) throw const FormatException();
+    await initialized;
+    _replaceDeviceSession(DeviceSession()
+      ..token = newToken
+      ..userId = data['userId'] as String?
+      ..email = data['email'] as String? ?? email
+      ..name = data['name'] as String?
+      ..isVerified = data['isVerified'] as bool? ?? true
+      ..updateProfile(data['profile'] is Map ? data['profile'] as Map : {}));
+    await _device.save(_prefs);
+    if (!_disposed) notifyListeners();
+  }
+
+  void _replaceDeviceSession(DeviceSession next) {
+    _sessionGeneration++;
+    _device = next;
+    _renewals.clear();
+    resumeRemoteSync();
+    _lastProfileSyncAttempt = null;
+    ApiService.clearProfileCache();
+  }
+
+  Future<void> cacheProfile(Map<String, dynamic> profile) async {
+    if (_disposed || !isAuthenticated) return;
+    final previousName = name;
+    _device.updateProfile(profile);
+    await _device.save(_prefs);
+    if (!_disposed && previousName != name) notifyListeners();
   }
 
   @override
-  Future<void> expireSession(String rejectedToken) async {
-    if (_disposed || _token != rejectedToken) return;
-    _sessionExpired = true;
-    await _clearSession();
+  void pauseRemoteSync(String baseUrl, String? instance) {
+    final wasPaused = _remoteSyncPaused;
+    _rejectedBackend = baseUrl;
+    _rejectedInstance = instance;
+    _remoteSyncPaused = true;
+    if (!wasPaused) {
+      debugPrint(
+          'Remote profile sync paused because the backend rejected the session.');
+    }
   }
 
   @override
-  Future<void> validateBackend(Uri uri) async {
+  void resumeRemoteSync() {
+    if (!_remoteSyncPaused) return;
+    _remoteSyncPaused = false;
+    _rejectedBackend = null;
+    _rejectedInstance = null;
+    _lastProfileSyncAttempt = null;
+  }
+
+  @override
+  Future<String?> renewSession(String baseUrl, String rejectedToken) {
+    if (token != rejectedToken) return Future.value(token);
+    final key = (baseUrl, rejectedToken);
+    final generation = sessionGeneration;
+    return _renewals[key] ??=
+        _renewSession(baseUrl, rejectedToken, generation).whenComplete(() {
+      if (sessionGeneration == generation) _renewals.remove(key);
+    });
+  }
+
+  Future<String?> _renewSession(
+      String baseUrl, String rejectedToken, int generation) async {
+    final response = await http
+        .post(Uri.parse('$baseUrl/auth/refresh'),
+            headers: ApiTransport.headers(rejectedToken))
+        .timeout(const Duration(seconds: 3));
+    if (_disposed || generation != sessionGeneration) return null;
+    if (token != rejectedToken) return token;
+    if (response.statusCode != 200) return null;
+
+    final dynamic data;
+    try {
+      data = jsonDecode(response.body);
+    } on FormatException {
+      return null;
+    }
+    if (data is! Map || data['success'] != true) return null;
+    final renewed = data['token'];
+    if (renewed is! String || renewed.isEmpty) return null;
+    _device.token = renewed;
+    final userId = data['userId'];
+    final email = data['email'];
+    if (userId is String) _device.userId = userId;
+    if (email is String) _device.email = email;
+    await _device.save(_prefs);
+    return renewed;
+  }
+
+  @override
+  Future<void> validateBackend(String baseUrl) async {
     await initialized;
     ApiService.clearProfileCache();
     final currentToken = token;
     if (_disposed || currentToken == null || currentToken.isEmpty) return;
     try {
-      final response = await http
-          .get(uri, headers: ApiTransport.headers(currentToken))
-          .timeout(const Duration(seconds: 3));
-      if (ApiConfig.isUnauthorized(response) ||
-          (response.statusCode == 404 &&
-              ApiTransport.responseMessage(response, '') == 'User not found')) {
-        await expireSession(currentToken);
-      }
-    } on IOException {
-      // The next authenticated request can still verify the session.
-    } on http.ClientException {
-      // Preserve the session when the backend cannot be reached.
-    } on TimeoutException {
-      // A timeout does not establish that the session has expired.
+      await ApiConfig.validateSession(baseUrl, currentToken);
+    } on Exception {
+      // Keep local features available while backend validation is unavailable.
     }
   }
 
   Future<Map<String, dynamic>?> syncProfileUpdates() async {
-    final currentToken = token;
-    if (_disposed ||
-        _sessionExpired ||
-        _isGuest ||
-        !_isAuthenticated ||
-        currentToken == null ||
-        currentToken.isEmpty ||
-        _isSyncingProfile) {
-      return null;
-    }
+    if (_disposed || !isAuthenticated || _isSyncingProfile) return null;
     final now = DateTime.now();
     final lastAttempt = _lastProfileSyncAttempt;
     if (lastAttempt != null &&
@@ -114,17 +164,16 @@ class AuthService extends ChangeNotifier implements ApiSession {
     }
     _isSyncingProfile = true;
     _lastProfileSyncAttempt = now;
+    final generation = sessionGeneration;
     try {
-      final profile = await ApiService.refreshProfileIfChanged();
-      if (_disposed || token != currentToken) return null;
-      final name = profile?['name'];
-      if (name is String && name.trim().isNotEmpty && name != _name) {
-        _name = name;
-        await _saveAuthStatus();
-        if (_disposed || token != currentToken) return null;
-        notifyListeners();
+      final rejectedBackend = _rejectedBackend;
+      if (_remoteSyncPaused && rejectedBackend != null) {
+        await ApiConfig.checkForCompatibleBackend(
+            rejectedBackend, _rejectedInstance);
+        if (_remoteSyncPaused) return null;
       }
-      return profile;
+      if (_disposed || sessionGeneration != generation) return null;
+      return await ApiService.refreshProfileIfChanged();
     } on SessionExpiredException {
       return null;
     } finally {
@@ -163,16 +212,7 @@ class AuthService extends ChangeNotifier implements ApiSession {
       }
 
       if (response.statusCode == 200 && data['success'] == true) {
-        ApiService.clearProfileCache();
-        _token = data['token'];
-        _userId = data['userId'];
-        _name = data['name'];
-        _isAuthenticated = true;
-        _isGuest = false;
-        _sessionExpired = false;
-        _lastProfileSyncAttempt = null;
-        await _saveAuthStatus();
-        notifyListeners();
+        await _startSession(data, email);
         return {'success': true};
       }
       return {
@@ -298,16 +338,7 @@ class AuthService extends ChangeNotifier implements ApiSession {
       final data = jsonDecode(response.body);
 
       if (response.statusCode == 200 && data['success']) {
-        ApiService.clearProfileCache();
-        _token = data['token'];
-        _userId = data['userId'];
-        _name = data['name'];
-        _isAuthenticated = true;
-        _isGuest = false;
-        _sessionExpired = false;
-        _lastProfileSyncAttempt = null;
-        await _saveAuthStatus();
-        notifyListeners();
+        await _startSession(data, email);
         return {'success': true};
       }
       return {
@@ -344,43 +375,28 @@ class AuthService extends ChangeNotifier implements ApiSession {
   }
 
   Future<void> continueAsGuest() async {
-    _sessionExpired = false;
-    _isGuest = true;
-    _isAuthenticated = false;
-    _token = null;
-    _userId = null;
-    _name = 'Guest';
-    await _saveAuthStatus();
-    notifyListeners();
+    await initialized;
+    if (isAuthenticated) return;
+    _replaceDeviceSession(DeviceSession()
+      ..isGuest = true
+      ..name = 'Guest');
+    await _device.save(_prefs);
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> logout() async {
-    _sessionExpired = false;
-    await _clearSession();
-  }
-
-  Future<void> _clearSession() async {
-    ApiService.clearProfileCache();
-    _isAuthenticated = false;
-    _isGuest = false;
-    _token = null;
-    _userId = null;
-    _name = null;
-    await _saveAuthStatus();
+    await initialized;
+    _replaceDeviceSession(DeviceSession());
+    await _device.save(_prefs);
     if (!_disposed) notifyListeners();
   }
 
   Future<void> updateProfileName(String name) async {
-    final currentToken = token;
     final profile = await ApiService.updateProfileName(name);
-    if (_disposed || token != currentToken) return;
     final savedName = profile['name'];
     if (savedName is! String || savedName.trim().isEmpty) {
       throw Exception('The server returned an invalid profile name');
     }
-    _name = savedName;
-    await _saveAuthStatus();
-    notifyListeners();
   }
 
   @override

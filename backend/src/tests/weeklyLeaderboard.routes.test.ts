@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.stubEnv('JWT_SECRET', 'leaderboard-test-secret');
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-06-20T15:59:59Z'));
-  mocks.user.mockResolvedValue({ sessionVersion: 0 });
+  mocks.user.mockResolvedValue({ id: 99n, sessionVersion: 0 });
   mocks.query.mockReset().mockResolvedValue([]);
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });

@@ -1,11 +1,14 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/api_config.dart';
 
 class ApiTransport {
   static Future<String?> getToken() async {
+    final session = ApiConfig.session;
+    if (session != null) return session.token;
     final prefs = await SharedPreferences.getInstance();
-    final token = prefs.getString('token');
+    final token = prefs.getString('jwt_token') ?? prefs.getString('token');
     return token == null || token.isEmpty ? null : token;
   }
 
