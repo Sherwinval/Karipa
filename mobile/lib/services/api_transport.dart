@@ -5,11 +5,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 class ApiTransport {
   static Future<String?> getToken() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('token');
+    final token = prefs.getString('token');
+    return token == null || token.isEmpty ? null : token;
   }
 
-  static Future<Map<String, String>> headers() async {
-    final token = await getToken();
+  static Map<String, String> headers(String? token) {
     final headers = <String, String>{
       'Content-Type': 'application/json',
       'Accept': 'application/json',

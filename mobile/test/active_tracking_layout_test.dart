@@ -11,6 +11,7 @@ import 'package:flutter_map/flutter_map.dart'
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:karipa/config/api_config.dart';
 import 'package:karipa/models/route_model.dart';
 import 'package:karipa/screens/active_tracking_screen.dart';
 import 'package:karipa/services/unit_preferences.dart';
@@ -530,6 +531,13 @@ Future<void> _withRecording(
     }
   },
       () => MockClient((request) async {
+            if (request.url.path == '/api/health') {
+              return request.url.host == 'fixture.trycloudflare.com' ||
+                      request.url.host == Uri.parse(ApiConfig.baseUrl).host
+                  ? http.Response(
+                      '{"status":"ok","service":"karipa-backend"}', 200)
+                  : http.Response('{}', 404);
+            }
             if (request.url.path.endsWith('/api/tunnel')) {
               return http.Response(
                   '{"success":true,"url":"https://fixture.trycloudflare.com"}',

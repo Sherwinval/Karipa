@@ -19,6 +19,8 @@ app.use('/api/ai', aiRouter);
 app.use('/api/routes', routeRouter);
 app.get('/api/health', (_req, res) => {
     res.status(200).json({
+        status: 'ok',
+        service: 'karipa-backend',
         success: true,
         message: 'Karipa API is running',
     });

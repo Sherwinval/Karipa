@@ -10,7 +10,7 @@ import '../models/activity_model.dart';
 import 'api_transport.dart';
 import 'profile_api.dart';
 
-class AuthenticationRequiredException implements Exception {
+class AuthenticationRequiredException extends SessionExpiredException {
   const AuthenticationRequiredException();
 
   @override
@@ -43,7 +43,8 @@ class ApiService {
     required double longitude,
     String? additionalNotes,
   }) async {
-    final headers = await ApiTransport.headers();
+    final token = await ApiTransport.getToken();
+    final headers = ApiTransport.headers(token);
     late final http.Response response;
     try {
       response = await ApiConfig.send(
@@ -64,6 +65,7 @@ class ApiService {
           }),
         ),
         timeout: const Duration(seconds: 20),
+        token: token,
       );
     } on http.ClientException {
       throw Exception(
@@ -154,7 +156,7 @@ class ApiService {
     final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return false;
 
-    final headers = await ApiTransport.headers();
+    final headers = ApiTransport.headers(token);
     final response = await ApiConfig.send(
       '/routes',
       (uri) => http.post(
@@ -168,6 +170,7 @@ class ApiService {
         }),
       ),
       timeout: const Duration(seconds: 30),
+      token: token,
     );
     return response.statusCode == 201;
   }
@@ -177,10 +180,11 @@ class ApiService {
     final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return _getLocalActivities();
 
-    final headers = await ApiTransport.headers();
+    final headers = ApiTransport.headers(token);
     final response = await ApiConfig.send(
       '/activities',
       (uri) => http.get(uri, headers: headers),
+      token: token,
     );
 
     if (response.statusCode != 200) {
@@ -206,17 +210,15 @@ class ApiService {
 
     final response = await ApiConfig.send(
       '/activities/leaderboard/weekly',
-      (uri) async => http.get(
+      (uri) => http.get(
         activityType == null
             ? uri
             : uri.replace(queryParameters: {'activityType': activityType}),
-        headers: await ApiTransport.headers(),
+        headers: ApiTransport.headers(token),
       ),
       timeout: const Duration(seconds: 20),
+      token: token,
     );
-    if (response.statusCode == 401) {
-      throw const AuthenticationRequiredException();
-    }
     if (response.statusCode != 200) {
       throw Exception(
           ApiTransport.responseMessage(response, 'Failed to load leaderboard'));
@@ -234,10 +236,11 @@ class ApiService {
     final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return null;
 
-    final headers = await ApiTransport.headers();
+    final headers = ApiTransport.headers(token);
     final response = await ApiConfig.send(
       '/activities/$id',
       (uri) => http.get(uri, headers: headers),
+      token: token,
     );
 
     if (response.statusCode == 200) {
@@ -265,10 +268,11 @@ class ApiService {
     final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return false;
 
-    final headers = await ApiTransport.headers();
+    final headers = ApiTransport.headers(token);
     final response = await ApiConfig.send(
       '/activities/$id',
       (uri) => http.delete(uri, headers: headers),
+      token: token,
     );
     if (response.statusCode == 200) {
       activityRevision.value++;
@@ -340,7 +344,7 @@ class ApiService {
       return {'success': true, 'localOnly': true};
     }
 
-    final headers = await ApiTransport.headers();
+    final headers = ApiTransport.headers(token);
     final response = await ApiConfig.send(
       '/activities',
       (uri) => http.post(
@@ -370,6 +374,7 @@ class ApiService {
         }),
       ),
       timeout: const Duration(seconds: 30),
+      token: token,
     );
 
     if (response.statusCode == 201 || response.statusCode == 200) {

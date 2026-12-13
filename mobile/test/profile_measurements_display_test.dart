@@ -14,6 +14,8 @@ import 'package:karipa/theme/design_tokens.dart';
 
 import 'package:karipa/services/theme_service.dart';
 
+part 'profile_measurements_fixture.dart';
+
 void main() {
   for (final (width, height, scale, guest, brightness) in [
     (320.0, 640.0, 2.0, false, Brightness.light),
@@ -262,7 +264,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(AuthService.profileSyncInterval);
       await tester.pumpAndSettle();
 
       final authService =
@@ -278,6 +280,28 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
     }, () => mockClient);
+  });
+
+  testWidgets('profile polling stops after the first unauthorized response',
+      (tester) async {
+    var calls = 0;
+    await _profileFixture(tester, get: () async {
+      calls++;
+      return calls == 1
+          ? http.Response('{"success":true,"profile":{}}', 200)
+          : http.Response('{"message":"Invalid or expired token"}', 401);
+    }, run: () async {
+      expect(calls, 1);
+      await tester.pump(AuthService.profileSyncInterval);
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+      expect(
+          (await SharedPreferences.getInstance()).getString('token'), isNull);
+      await tester.pump(AuthService.profileSyncInterval * 3);
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('saves profile name changes to the backend and local account',
@@ -450,59 +474,4 @@ void main() {
       expect(weightFieldImperial.controller?.text, '151');
     }, () => mockClient);
   });
-}
-
-Future<void> _profileFixture(
-  WidgetTester tester, {
-  bool guest = false,
-  double scale = 1,
-  Brightness brightness = Brightness.light,
-  bool settle = true,
-  Future<http.Response> Function()? get,
-  Future<http.Response> Function(http.Request)? patch,
-  required Future<void> Function() run,
-}) async {
-  SharedPreferences.setMockInitialValues(guest
-      ? {'isGuest': true}
-      : {
-          'token': 'test-token',
-          'userId': 'fixture',
-          'name': 'Alexandria A Very Long Family Name',
-        });
-  await http.runWithClient(() async {
-    await tester.pumpWidget(MultiProvider(
-        providers: [
-          ChangeNotifierProvider(create: (_) => AuthService()),
-          ChangeNotifierProvider(create: (_) => UnitPreferences()),
-          ChangeNotifierProvider(create: (_) => ThemeService()),
-        ],
-        child: MaterialApp(
-          theme: AppTheme.buildTheme(
-              brightness: brightness, useGoogleFonts: false),
-          builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                  textScaler: TextScaler.linear(scale),
-                  disableAnimations: true),
-              child: child!),
-          home: const ProfileScreen(),
-        )));
-    if (settle) {
-      await tester.pumpAndSettle();
-    } else {
-      await tester.pump();
-      await tester.pump();
-    }
-    try {
-      await run();
-    } finally {
-      await tester.pumpWidget(const SizedBox.shrink());
-    }
-  },
-      () => MockClient((request) async {
-            if (request.method == 'PATCH' && patch != null) {
-              return patch(request);
-            }
-            if (get != null) return get();
-            return http.Response('{"success":true,"profile":{}}', 200);
-          }));
 }

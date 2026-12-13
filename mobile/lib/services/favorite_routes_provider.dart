@@ -61,7 +61,8 @@ class FavoriteRoutesProvider extends ChangeNotifier {
                 })
                 ..body = body == null ? '' : jsonEncode(body),
             )
-            .then(http.Response.fromStream));
+            .then(http.Response.fromStream),
+        token: token);
     final data = jsonDecode(response.body);
     if (response.statusCode < 200 ||
         response.statusCode >= 300 ||

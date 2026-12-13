@@ -7,7 +7,15 @@ import 'package:karipa/services/auth_service.dart';
 import 'package:karipa/config/api_config.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-const discoveryEndpoint = String.fromEnvironment('API_DISCOVERY_URL');
+const discoveryEndpoint = String.fromEnvironment('API_DISCOVERY_URL',
+    defaultValue: ApiConfig.defaultDiscoveryUrl);
+
+http.Response healthResponse(Uri uri) =>
+    uri.host == 'test-tunnel.trycloudflare.com' ||
+            discoveryEndpoint.isEmpty &&
+                uri.host == Uri.parse(ApiConfig.baseUrl).host
+        ? http.Response('{"status":"ok","service":"karipa-backend"}', 200)
+        : http.Response('{}', 404);
 
 void main() {
   setUp(() {
@@ -23,6 +31,9 @@ void main() {
     final result = await http.runWithClient(
       () => auth.login('user@example.com', 'password123'),
       () => MockClient((request) async {
+        if (request.url.path == '/api/health') {
+          return healthResponse(request.url);
+        }
         if (discoveryEndpoint.isNotEmpty &&
             request.url.toString() == discoveryEndpoint) {
           return http.Response(
@@ -50,6 +61,9 @@ void main() {
     final result = await http.runWithClient(
       () => auth.login('user@example.com', 'password123'),
       () => MockClient((request) async {
+        if (request.url.path == '/api/health') {
+          return healthResponse(request.url);
+        }
         if (discoveryEndpoint.isNotEmpty &&
             request.url.toString() == discoveryEndpoint) {
           return http.Response(

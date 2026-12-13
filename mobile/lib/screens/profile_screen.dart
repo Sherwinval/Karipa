@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../theme/design_tokens.dart';
 import 'package:provider/provider.dart';
+import '../config/api_config.dart';
 import '../services/auth_service.dart';
 import '../services/theme_service.dart';
 import '../services/api_service.dart';
@@ -42,7 +43,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Uint8List? _profilePhotoBytes;
   bool _photoSaving = false;
   Timer? _profileSyncTimer;
-  bool _profileRefreshInFlight = false;
+  late final AuthService _auth;
+  bool _profileActive = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _auth = context.read<AuthService>()..addListener(_updateProfilePolling);
+  }
 
   String _formatMeasurement(double? value, {required int decimals}) {
     if (value == null) return '';
@@ -123,6 +131,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Profile photo updated.')),
       );
+    } on SessionExpiredException {
+      if (mounted) setState(() => _photoSaving = false);
     } catch (error) {
       if (!mounted) return;
       setState(() => _photoSaving = false);
@@ -141,28 +151,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (_renderedUnitSystem != units.system) {
       _syncControllersToDraft(units);
     }
-    final active = MainTabScope.maybeOf(context)?.isActive(3) ?? true;
-    if (!active) {
+    _profileActive = MainTabScope.maybeOf(context)?.isActive(3) ?? true;
+    _updateProfilePolling();
+  }
+
+  void _updateProfilePolling() {
+    if (!_profileActive || !_auth.isAuthenticated) {
       _profileSyncTimer?.cancel();
       _profileSyncTimer = null;
       return;
     }
-    if (!_profileLoadStarted &&
-        Provider.of<AuthService>(context).isAuthenticated) {
+    if (!_profileLoadStarted) {
       _profileLoadStarted = true;
-      _loadMeasurements();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (_profileActive && _auth.isAuthenticated) {
+          unawaited(_loadMeasurements());
+        } else {
+          _profileLoadStarted = false;
+        }
+      });
     }
-    if (Provider.of<AuthService>(context).isAuthenticated) {
-      _profileSyncTimer ??= Timer.periodic(
-        const Duration(seconds: 5),
-        (_) => _refreshProfileFromServer(),
-      );
-    }
+    _profileSyncTimer ??= Timer.periodic(
+      AuthService.profileSyncInterval,
+      (_) => _refreshProfileFromServer(),
+    );
   }
 
   Future<void> _refreshProfileFromServer() async {
     if (!mounted ||
-        _profileRefreshInFlight ||
+        !_profileActive ||
         _profileLoading ||
         _profileSaving ||
         _photoSaving ||
@@ -170,16 +188,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
       return;
     }
 
-    _profileRefreshInFlight = true;
     try {
-      final profile = await ApiService.refreshProfileIfChanged();
-      if (profile == null || !mounted) return;
-
-      final name = profile['name'];
-      if (name is String && name.trim().isNotEmpty) {
-        await context.read<AuthService>().syncProfileNameFromServer(name);
+      final profile = await _auth.syncProfileUpdates();
+      if (profile == null ||
+          !mounted ||
+          !_profileActive ||
+          _profileSaving ||
+          _photoSaving ||
+          _isEditingMeasurements) {
+        return;
       }
-      if (!mounted) return;
 
       final height = profile['heightCm']?.toString() ?? '';
       final weight = profile['weightKg']?.toString() ?? '';
@@ -199,8 +217,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       });
     } catch (error) {
       debugPrint('Could not sync profile updates: $error');
-    } finally {
-      _profileRefreshInFlight = false;
     }
   }
 
@@ -226,6 +242,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _profileLoaded = true;
         _profileLoading = false;
       });
+    } on SessionExpiredException {
+      if (mounted) setState(() => _profileLoading = false);
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -260,6 +278,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _profileSaving = false;
         _isEditingMeasurements = false;
       });
+    } on SessionExpiredException {
+      if (mounted) setState(() => _profileSaving = false);
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -287,6 +307,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _profileSaving = false;
         _isEditingMeasurements = false;
       });
+    } on SessionExpiredException {
+      if (mounted) setState(() => _profileSaving = false);
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -309,6 +331,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   void dispose() {
+    _auth.removeListener(_updateProfilePolling);
     _profileSyncTimer?.cancel();
     _heightController.dispose();
     _weightController.dispose();

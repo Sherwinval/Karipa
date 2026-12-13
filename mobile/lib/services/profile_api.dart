@@ -22,11 +22,12 @@ class ProfileApi {
 
     final response = await ApiConfig.send(
       '/auth/profile',
-      (uri) async => http.get(
+      (uri) => http.get(
         uri,
-        headers: await ApiTransport.headers(),
+        headers: ApiTransport.headers(token),
       ),
       timeout: const Duration(seconds: 20),
+      token: token,
     );
     if (response.statusCode == 200) _rememberProfileVersion(response);
     if (response.statusCode != 200) {
@@ -44,14 +45,14 @@ class ProfileApi {
     final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return null;
 
-    final headers = await ApiTransport.headers();
-    if (_profileEtag != null) {
-      headers['If-None-Match'] = _profileEtag!;
-    }
     final response = await ApiConfig.send(
       '/auth/profile',
-      (uri) => http.get(uri, headers: headers),
+      (uri) => http.get(uri, headers: {
+        ...ApiTransport.headers(token),
+        if (_profileEtag != null) 'If-None-Match': _profileEtag!,
+      }),
       timeout: const Duration(seconds: 20),
+      token: token,
     );
     if (response.statusCode == 304) return null;
     if (response.statusCode != 200) {
@@ -77,12 +78,13 @@ class ProfileApi {
 
     final response = await ApiConfig.send(
       '/auth/profile',
-      (uri) async => http.patch(
+      (uri) => http.patch(
         uri,
-        headers: await ApiTransport.headers(),
+        headers: ApiTransport.headers(token),
         body: jsonEncode({'heightCm': heightCm, 'weightKg': weightKg}),
       ),
       timeout: const Duration(seconds: 20),
+      token: token,
     );
     if (response.statusCode == 200) _rememberProfileVersion(response);
     if (response.statusCode != 200) {
@@ -104,12 +106,13 @@ class ProfileApi {
 
     final response = await ApiConfig.send(
       '/auth/profile',
-      (uri) async => http.patch(
+      (uri) => http.patch(
         uri,
-        headers: await ApiTransport.headers(),
+        headers: ApiTransport.headers(token),
         body: jsonEncode({'name': name}),
       ),
       timeout: const Duration(seconds: 20),
+      token: token,
     );
     if (response.statusCode == 200) _rememberProfileVersion(response);
     if (response.statusCode != 200) {
@@ -133,12 +136,13 @@ class ProfileApi {
 
     final response = await ApiConfig.send(
       '/auth/profile',
-      (uri) async => http.patch(
+      (uri) => http.patch(
         uri,
-        headers: await ApiTransport.headers(),
+        headers: ApiTransport.headers(token),
         body: jsonEncode({'photoData': photoData}),
       ),
       timeout: const Duration(seconds: 30),
+      token: token,
     );
     if (response.statusCode == 200) _rememberProfileVersion(response);
     if (response.statusCode != 200) {

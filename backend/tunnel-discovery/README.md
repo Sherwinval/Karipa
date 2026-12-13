@@ -22,7 +22,7 @@ KARIPA_TUNNEL_DISCOVERY_URL=https://<worker-name>.<workers-subdomain>.workers.de
 KARIPA_TUNNEL_DISCOVERY_TOKEN=<the-same-random-worker-secret>
 ```
 
-Then from `backend/` run `npm run dev`. The supervisor starts the API and Quick Tunnel, writes the active origin to the ignored `backend/.tunnel-url` file, and publishes it to the Worker. On shutdown it stops both child processes and clears the published URL.
+Each teammate who needs remote discovery configures the shared Worker endpoint and publish token, then runs `npm run dev` from `backend/`. The supervisor starts the API and Quick Tunnel, writes the origin to the ignored `backend/.tunnel-url` file, and publishes it once the local API and public tunnel both pass Karipa health checks. A successful publish replaces the previous URL. Supervisors leave the Worker record in place when they stop so they cannot erase another teammate's tunnel. The app health-checks that record and ignores an expired URL.
 
 If `cloudflared` is missing, the local backend continues to run and the supervisor prints Windows installation instructions. If the Worker settings are absent or publication fails, the backend still runs, but automatic mobile discovery is unavailable until configured.
 
@@ -35,6 +35,6 @@ Set-Location C:\PathCraft\mobile
 flutter build apk --release --dart-define=API_DISCOVERY_URL=https://<worker-name>.<workers-subdomain>.workers.dev/api/tunnel
 ```
 
-Install this APK once. It caches the latest Quick Tunnel URL locally. If a cached tunnel stops responding, the app requests the latest URL from the Worker and retries the failed API request. Restarting the backend creates a new Quick Tunnel URL and updates the Worker; it does not require rebuilding the APK.
+Install this APK once. It caches the last healthy backend, whether found through the Worker or over Wi-Fi. If that backend stops responding, the app races Wi-Fi discovery and the Worker and retries the request with a healthy replacement. Tunnel changes apply to the existing installation.
 
 For production, set `API_BASE_URL` to the deployed API origin. That explicit setting takes precedence over tunnel discovery.

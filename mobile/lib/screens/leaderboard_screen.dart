@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../config/api_config.dart';
 import '../models/weekly_leaderboard.dart';
 import '../services/api_service.dart';
 import '../services/auth_service.dart';
@@ -123,7 +124,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
         _board = board;
         _isLoading = false;
       });
-    } on AuthenticationRequiredException {
+    } on SessionExpiredException {
       if (!mounted || requestId != _requestId) return;
       setState(() {
         _needsSignIn = true;

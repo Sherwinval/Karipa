@@ -18,18 +18,18 @@ export function getDiscoveryConfiguration() {
   return { endpoint: parsedEndpoint.toString(), token };
 }
 
-export async function publishTunnelUrl(configuration, url, method = 'POST') {
+export async function publishTunnelUrl(configuration, url) {
   if (!configuration) return;
   const response = await fetch(configuration.endpoint, {
-    method,
+    method: 'POST',
     headers: {
       Authorization: `Bearer ${configuration.token}`,
-      ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+      'Content-Type': 'application/json',
     },
-    ...(method === 'POST' ? { body: JSON.stringify({ url }) } : {}),
+    body: JSON.stringify({ url }),
     signal: AbortSignal.timeout(5000),
   });
-  console.info(`DISCOVERY STATUS: ${method} returned HTTP ${response.status}.`);
+  console.info(`DISCOVERY STATUS: POST returned HTTP ${response.status}.`);
   if (!response.ok) {
     throw new Error(`Discovery service returned HTTP ${response.status}.`);
   }
@@ -47,7 +47,7 @@ export async function updateDiscoveryUntilPublished(configuration, url, isCurren
         console.error(`Could not publish tunnel URL to the discovery service: ${error.message}`);
         return;
       }
-      await delay(1000);
+      await delay(Math.min(1000 * 2 ** attempt, 5000));
     }
   }
 }
@@ -58,27 +58,28 @@ export async function waitForTunnelHealth(
   isShuttingDown,
   maxAttempts = 4,
   retryDelayMilliseconds = 1000,
-  isRegistered = () => false,
   timeoutMilliseconds = 4000,
 ) {
+  const target = new URL(url).protocol === 'https:' ? 'Public' : 'Local';
   for (let attempt = 0; attempt < maxAttempts && isCurrentTunnel() && !isShuttingDown(); attempt += 1) {
     try {
       const response = await fetch(`${url}/api/health`, {
         signal: AbortSignal.timeout(timeoutMilliseconds),
+        redirect: 'error',
       });
-      if (response.ok) {
+      if (response.status === 200) {
         const body = await response.json();
-        if (body.success === true) {
-          console.log(`TUNNEL STATUS: CONNECTED (${response.status} health check)`);
+        if (body?.status === 'ok' && body.service === 'karipa-backend') {
+          console.log(`TUNNEL STATUS: ${target} API ready (${response.status} health check).`);
           return true;
         }
       }
-      console.warn(`TUNNEL STATUS: Health attempt ${attempt + 1} failed: HTTP ${response.status}, invalid or unsuccessful health response.`);
+      console.warn(`TUNNEL STATUS: ${target} health attempt ${attempt + 1} failed: HTTP ${response.status} without the Karipa health signature.`);
     } catch (error) {
-      console.warn(`TUNNEL STATUS: Health attempt ${attempt + 1} failed: ${error.cause?.code ?? error.name}: ${error.message}`);
+      console.warn(`TUNNEL STATUS: ${target} health attempt ${attempt + 1} failed: ${error.cause?.code ?? error.name}: ${error.message}`);
     }
     if (attempt + 1 < maxAttempts && isCurrentTunnel() && !isShuttingDown()) {
-      await delay(retryDelayMilliseconds);
+      await delay(Math.min(retryDelayMilliseconds * 2 ** attempt, 3000));
     }
   }
   return false;

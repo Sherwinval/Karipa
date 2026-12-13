@@ -87,7 +87,7 @@ flutter devices
 flutter run
 ```
 
-The Android emulator uses `http://10.0.2.2:3000/api` by default. For a physical device, use the computer's reachable LAN address:
+The app automatically checks for a Karipa backend on the same Wi-Fi subnet or through the shared tunnel Worker. It also checks `http://10.0.2.2:3000/api` on Android for local emulator development. To force a specific backend, set `API_BASE_URL`:
 
 ```powershell
 flutter run --dart-define=API_BASE_URL=http://192.168.1.25:3000

@@ -141,6 +141,8 @@ class _EditProfileNameDialogState extends State<_EditProfileNameDialog> {
     try {
       await widget.onSave(name);
       if (mounted) Navigator.pop(context, true);
+    } on SessionExpiredException {
+      if (mounted) setState(() => _saving = false);
     } catch (error) {
       if (!mounted) return;
       setState(() {

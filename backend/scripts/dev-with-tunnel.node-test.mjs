@@ -5,6 +5,8 @@ import test from 'node:test';
 import { createQuickTunnelRetryController, cloudflaredInstallInstructions, extractQuickTunnelUrl, getCloudflaredEnvironment, observeTunnelProcess, publishTunnelUrl, redactTunnelSecrets, stopChild, waitForTunnelHealth } from './dev-with-tunnel.mjs';
 import tunnelDiscovery from '../tunnel-discovery/worker.js';
 
+const karipaHealth = '{"status":"ok","service":"karipa-backend"}';
+
 test('extracts only HTTPS Quick Tunnel URLs from cloudflared output', () => {
   assert.equal(
     extractQuickTunnelUrl('Your quick Tunnel has been created! Visit https://green-bird.trycloudflare.com'),
@@ -87,7 +89,7 @@ test('waits for the public API health check before declaring the tunnel ready', 
   const requests = [];
   globalThis.fetch = async (url) => {
     requests.push(url);
-    return new Response('{"success":true}', { status: 200 });
+    return new Response(karipaHealth, { status: 200 });
   };
   try {
     assert.equal(
@@ -108,14 +110,13 @@ test('waits for the public API health check before declaring the tunnel ready', 
   }
 });
 
-test('keeps checking until a delayed public tunnel health check succeeds', async () => {
+test('retries DNS errors and ignores HTTP 200 from unrelated services', async () => {
   const originalFetch = globalThis.fetch;
   let requestCount = 0;
   globalThis.fetch = async () => {
     requestCount++;
-    return requestCount === 1
-      ? new Response('Tunnel is starting', { status: 530 })
-      : new Response('{"success":true}', { status: 200 });
+    if (requestCount === 1) throw new Error('DNS lookup failed', { cause: { code: 'ENOTFOUND' } });
+    return new Response(requestCount === 2 ? '{"success":true}' : karipaHealth, { status: 200 });
   };
   try {
     assert.equal(
@@ -128,7 +129,7 @@ test('keeps checking until a delayed public tunnel health check succeeds', async
       ),
       true,
     );
-    assert.equal(requestCount, 2);
+    assert.equal(requestCount, 3);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -159,6 +160,7 @@ test('discovery Worker publishes, serves, rejects unauthorized updates, and clea
   assert.equal((await call('GET')).status, 503);
   assert.equal((await call('POST', { url: 'https://new.trycloudflare.com' }, 'wrong')).status, 401);
   assert.equal((await call('POST', { url: 'https://example.com' })).status, 400);
+  assert.equal((await call('POST', { url: 'https://old.trycloudflare.com' })).status, 200);
   assert.equal((await call('POST', { url: 'https://new.trycloudflare.com' })).status, 200);
   const discovered = await call('GET');
   assert.equal(discovered.status, 200);
@@ -211,7 +213,7 @@ test('does not publish a registered tunnel whose public health checks fail', asy
   const keepAlive = setInterval(() => {}, 1000);
   try {
     const ready = await waitForTunnelHealth('https://new.trycloudflare.com',
-      () => true, () => false, 4, 0, () => true, 5);
+      () => true, () => false, 4, 0, 5);
     assert.equal(ready, false);
     assert.equal(requests, 4);
     let publishedUrl;
@@ -228,11 +230,11 @@ test('does not publish a registered tunnel whose public health checks fail', asy
       options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
     });
     assert.equal(await waitForTunnelHealth('https://new.trycloudflare.com',
-      () => true, () => false, 1, 0, () => false, 5), false);
+      () => true, () => false, 1, 0, 5), false);
     assert.equal(await waitForTunnelHealth('https://new.trycloudflare.com',
-      () => false, () => false, 1, 0, () => true, 5), false);
+      () => false, () => false, 1, 0, 5), false);
     assert.equal(await waitForTunnelHealth('https://new.trycloudflare.com',
-      () => true, () => true, 1, 0, () => true, 5), false);
+      () => true, () => true, 1, 0, 5), false);
   } finally {
     clearInterval(keepAlive);
     globalThis.fetch = originalFetch;

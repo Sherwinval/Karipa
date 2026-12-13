@@ -1,14 +1,22 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
+import 'api_transport.dart';
 import '../config/api_config.dart';
 
-class AuthService extends ChangeNotifier {
+class AuthService extends ChangeNotifier implements ApiSession {
+  static const profileSyncInterval = Duration(seconds: 15);
+
   bool _isAuthenticated = false;
   bool _isGuest = false;
+  bool _sessionExpired = false;
+  bool _isSyncingProfile = false;
+  bool _disposed = false;
+  DateTime? _lastProfileSyncAttempt;
   String? _token;
   String? _userId;
   String? _name;
@@ -16,12 +24,15 @@ class AuthService extends ChangeNotifier {
 
   bool get isAuthenticated => _isAuthenticated;
   bool get isGuest => _isGuest;
+  bool get sessionExpired => _sessionExpired;
+  @override
   String? get token => _token;
   String? get userId => _userId;
   String? get name => _name;
 
   AuthService() {
     initialized = _loadAuthStatus();
+    ApiConfig.session = this;
   }
 
   Future<void> _loadAuthStatus() async {
@@ -31,32 +42,94 @@ class AuthService extends ChangeNotifier {
     _name = prefs.getString('name');
     _isGuest = prefs.getBool('isGuest') ?? false;
 
-    if (_token != null) {
+    if (_token?.isNotEmpty == true) {
       _isAuthenticated = true;
     } else if (_isGuest && _name == null) {
       _name = 'Guest';
     }
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> _saveAuthStatus() async {
     final prefs = await SharedPreferences.getInstance();
-    if (_token != null) {
-      await prefs.setString('token', _token!);
-    } else {
-      await prefs.remove('token');
+    await Future.wait([
+      _token == null
+          ? prefs.remove('token')
+          : prefs.setString('token', _token!),
+      _userId == null
+          ? prefs.remove('userId')
+          : prefs.setString('userId', _userId!),
+      _name == null ? prefs.remove('name') : prefs.setString('name', _name!),
+      prefs.setBool('isGuest', _isGuest),
+    ]);
+  }
+
+  @override
+  Future<void> expireSession(String rejectedToken) async {
+    if (_disposed || _token != rejectedToken) return;
+    _sessionExpired = true;
+    await _clearSession();
+  }
+
+  @override
+  Future<void> validateBackend(Uri uri) async {
+    await initialized;
+    ApiService.clearProfileCache();
+    final currentToken = token;
+    if (_disposed || currentToken == null || currentToken.isEmpty) return;
+    try {
+      final response = await http
+          .get(uri, headers: ApiTransport.headers(currentToken))
+          .timeout(const Duration(seconds: 3));
+      if (ApiConfig.isUnauthorized(response) ||
+          (response.statusCode == 404 &&
+              ApiTransport.responseMessage(response, '') == 'User not found')) {
+        await expireSession(currentToken);
+      }
+    } on IOException {
+      // The next authenticated request can still verify the session.
+    } on http.ClientException {
+      // Preserve the session when the backend cannot be reached.
+    } on TimeoutException {
+      // A timeout does not establish that the session has expired.
     }
-    if (_userId != null) {
-      await prefs.setString('userId', _userId!);
-    } else {
-      await prefs.remove('userId');
+  }
+
+  Future<Map<String, dynamic>?> syncProfileUpdates() async {
+    final currentToken = token;
+    if (_disposed ||
+        _sessionExpired ||
+        _isGuest ||
+        !_isAuthenticated ||
+        currentToken == null ||
+        currentToken.isEmpty ||
+        _isSyncingProfile) {
+      return null;
     }
-    if (_name != null) {
-      await prefs.setString('name', _name!);
-    } else {
-      await prefs.remove('name');
+    final now = DateTime.now();
+    final lastAttempt = _lastProfileSyncAttempt;
+    if (lastAttempt != null &&
+        now.difference(lastAttempt) < profileSyncInterval) {
+      return null;
     }
-    await prefs.setBool('isGuest', _isGuest);
+    _isSyncingProfile = true;
+    _lastProfileSyncAttempt = now;
+    try {
+      final profile = await ApiService.refreshProfileIfChanged();
+      if (_disposed || token != currentToken) return null;
+      final name = profile?['name'];
+      if (name is String && name.trim().isNotEmpty && name != _name) {
+        _name = name;
+        await _saveAuthStatus();
+        if (_disposed || token != currentToken) return null;
+        notifyListeners();
+      }
+      return profile;
+    } on SessionExpiredException {
+      return null;
+    } finally {
+      _isSyncingProfile = false;
+    }
   }
 
   Future<Map<String, dynamic>> login(String email, String password) async {
@@ -96,6 +169,8 @@ class AuthService extends ChangeNotifier {
         _name = data['name'];
         _isAuthenticated = true;
         _isGuest = false;
+        _sessionExpired = false;
+        _lastProfileSyncAttempt = null;
         await _saveAuthStatus();
         notifyListeners();
         return {'success': true};
@@ -111,7 +186,7 @@ class AuthService extends ChangeNotifier {
       return {
         'success': false,
         'message':
-            'Login timed out. Check your internet connection and confirm the backend and Cloudflare Tunnel are running.',
+            'Login timed out. Check your Wi-Fi or tunnel connection and confirm the Karipa backend is running.',
       };
     } catch (e) {
       return {'success': false, 'message': 'Network error occurred'};
@@ -151,6 +226,8 @@ class AuthService extends ChangeNotifier {
               'Password recovery is temporarily unavailable. Please try again later.',
         'success': response.statusCode == 200 && data['success'] == true,
       };
+    } on ApiDiscoveryException catch (error) {
+      return {'success': false, 'message': error.message};
     } on TimeoutException {
       return {
         'success': false,
@@ -227,6 +304,8 @@ class AuthService extends ChangeNotifier {
         _name = data['name'];
         _isAuthenticated = true;
         _isGuest = false;
+        _sessionExpired = false;
+        _lastProfileSyncAttempt = null;
         await _saveAuthStatus();
         notifyListeners();
         return {'success': true};
@@ -265,6 +344,7 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<void> continueAsGuest() async {
+    _sessionExpired = false;
     _isGuest = true;
     _isAuthenticated = false;
     _token = null;
@@ -275,6 +355,11 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    _sessionExpired = false;
+    await _clearSession();
+  }
+
+  Future<void> _clearSession() async {
     ApiService.clearProfileCache();
     _isAuthenticated = false;
     _isGuest = false;
@@ -282,11 +367,13 @@ class AuthService extends ChangeNotifier {
     _userId = null;
     _name = null;
     await _saveAuthStatus();
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> updateProfileName(String name) async {
+    final currentToken = token;
     final profile = await ApiService.updateProfileName(name);
+    if (_disposed || token != currentToken) return;
     final savedName = profile['name'];
     if (savedName is! String || savedName.trim().isEmpty) {
       throw Exception('The server returned an invalid profile name');
@@ -296,10 +383,10 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> syncProfileNameFromServer(String name) async {
-    if (_name == name) return;
-    _name = name;
-    await _saveAuthStatus();
-    notifyListeners();
+  @override
+  void dispose() {
+    _disposed = true;
+    if (identical(ApiConfig.session, this)) ApiConfig.session = null;
+    super.dispose();
   }
 }

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import '../config/api_config.dart';
 import '../widgets/karipa_auth_layout.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.sessionExpired = false});
+
+  final bool sessionExpired;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -80,6 +83,8 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final message = _errorMessage ??
+        (widget.sessionExpired ? SessionExpiredException.message : null);
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
       body: KaripaAuthLayout(
@@ -104,7 +109,7 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
               const SizedBox(height: 32),
 
-              if (_errorMessage != null)
+              if (message != null)
                 Container(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -123,7 +128,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          _errorMessage!,
+                          message,
                           style: TextStyle(
                               color: Theme.of(context).colorScheme.onSurface,
                               fontSize: 13),

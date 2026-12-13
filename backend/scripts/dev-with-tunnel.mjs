@@ -211,10 +211,7 @@ export async function runDevelopmentServer() {
   let tunnel;
   let shuttingDown = false;
   let tunnelUrl = null;
-  let tunnelRegistered = false;
   let urlWrite = Promise.resolve();
-  let discoveryUpdate = Promise.resolve();
-  let discoveryCleanup = Promise.resolve();
   let tunnelHealthCheck = Promise.resolve();
   let discoveryConfiguration;
 
@@ -225,14 +222,6 @@ export async function runDevelopmentServer() {
       : 'DISCOVERY STATUS: Not configured. Set KARIPA_TUNNEL_DISCOVERY_URL and KARIPA_TUNNEL_DISCOVERY_TOKEN to enable mobile discovery.');
   } catch (error) {
     console.error(error.message);
-  }
-
-  if (discoveryConfiguration) {
-    try {
-      await publishTunnelUrl(discoveryConfiguration, '', 'DELETE');
-    } catch (error) {
-      console.error(`Could not clear the previously published tunnel URL: ${error.message}`);
-    }
   }
 
   try {
@@ -252,7 +241,7 @@ export async function runDevelopmentServer() {
   server.stderr.pipe(process.stderr);
 
   const tunnelRetry = createQuickTunnelRetryController(async () => {
-    await discoveryCleanup;
+    await urlWrite;
     if (!shuttingDown) startTunnel();
   });
 
@@ -275,9 +264,6 @@ export async function runDevelopmentServer() {
       observeTunnelProcess(
         tunnel,
         {
-          onRegistered: () => {
-            tunnelRegistered = true;
-          },
           onUrl: (url) => {
             if (tunnelUrl === url) return;
             tunnelUrl = url;
@@ -286,16 +272,19 @@ export async function runDevelopmentServer() {
             urlWrite = writeFile(tunnelUrlFile, `${url}\n`, 'utf8').catch((error) => {
               console.error(`Could not save the tunnel URL: ${error.message}`);
             });
-            tunnelHealthCheck = waitForTunnelHealth(
-              url,
-              () => tunnelUrl === url,
-              () => shuttingDown,
-              60,
-              3000,
-              () => tunnelRegistered,
-            ).then(async (isHealthy) => {
-              if (tunnelUrl !== url || shuttingDown) return;
-              if (!isHealthy) {
+            tunnelHealthCheck = (async () => {
+              const isCurrent = () => tunnelUrl === url;
+              const isShuttingDown = () => shuttingDown;
+              const localReady = await waitForTunnelHealth(
+                localApiOrigin, isCurrent, isShuttingDown, 30, 250,
+              );
+              if (!localReady || !isCurrent() || shuttingDown) return;
+
+              const publicReady = await waitForTunnelHealth(
+                url, isCurrent, isShuttingDown, 60, 500,
+              );
+              if (!isCurrent() || shuttingDown) return;
+              if (!publicReady) {
                 console.error('TUNNEL STATUS: Public health checks failed. Check DNS and network access; the URL was not published.');
                 return;
               }
@@ -305,14 +294,8 @@ export async function runDevelopmentServer() {
                 );
                 return;
               }
-              discoveryUpdate = updateDiscoveryUntilPublished(
-                discoveryConfiguration,
-                url,
-                () => tunnelUrl === url,
-                () => shuttingDown,
-              );
-              await discoveryUpdate;
-            });
+              await updateDiscoveryUntilPublished(discoveryConfiguration, url, isCurrent, isShuttingDown);
+            })();
           },
           onError: (error) => {
             if (error.code === 'ENOENT') {
@@ -323,21 +306,10 @@ export async function runDevelopmentServer() {
             }
           },
           onExit: ({ code, signal, spawnError, provisioningRateLimited }) => {
-            tunnelRegistered = false;
             if (tunnelUrl) {
-              const previousUrl = tunnelUrl;
               tunnelUrl = null;
               console.warn(`TUNNEL STATUS: DISCONNECTED (code ${code ?? 'none'}, signal ${signal ?? 'none'})`);
-              discoveryCleanup = Promise.all([urlWrite, discoveryUpdate]).then(async () => {
-                await removeTunnelUrlFile();
-                if (discoveryConfiguration) {
-                  await publishTunnelUrl(discoveryConfiguration, previousUrl, 'DELETE').catch((error) => {
-                    if (!shuttingDown) {
-                      console.error(`Could not clear the discovery URL: ${error.message}`);
-                    }
-                  });
-                }
-              });
+              urlWrite = urlWrite.then(removeTunnelUrlFile);
             }
             if (!shuttingDown && !spawnError && provisioningRateLimited) {
               tunnelRetry.schedule();
@@ -380,7 +352,6 @@ export async function runDevelopmentServer() {
   await Promise.all([stopChild(tunnel), stopChild(server)]);
   await tunnelHealthCheck;
   await urlWrite;
-  await discoveryCleanup;
   await removeTunnelUrlFile();
   await unlink(lockFile).catch((error) => {
     if (error.code !== 'ENOENT') {

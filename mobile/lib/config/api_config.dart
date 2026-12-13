@@ -6,7 +6,26 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'backend_discovery.dart';
+
+abstract interface class ApiSession {
+  String? get token;
+  Future<void> validateBackend(Uri uri);
+  Future<void> expireSession(String rejectedToken);
+}
+
+class SessionExpiredException implements Exception {
+  const SessionExpiredException();
+
+  static const message =
+      'Your session expired or belongs to another server. Please sign in again.';
+
+  @override
+  String toString() => message;
+}
+
 class ApiConfig {
+  static ApiSession? session;
   static const _configuredBaseUrl = String.fromEnvironment('API_BASE_URL');
   static const defaultDiscoveryUrl =
       'https://karipa-tunnel-discovery.valugaaaaa.workers.dev/api/tunnel';
@@ -15,9 +34,10 @@ class ApiConfig {
   static String get _cachedBaseUrlKey =>
       'discoveredApiBaseUrl:${Uri.encodeComponent(_discoveryUrl.trim())}';
   static const _discoveryTimeout = Duration(seconds: 6);
+  static const _healthTimeout = Duration(milliseconds: 1500);
   static String? _cachedBaseUrl;
-  static Future<String>? _discoveryInFlight;
-  static Future<void>? _cacheLoad;
+  static String? _activeBaseUrl;
+  static Future<String>? _resolutionInFlight;
 
   static String get baseUrl {
     final configuredBaseUrl = _configuredBaseUrl.trim();
@@ -31,7 +51,8 @@ class ApiConfig {
   }
 
   static bool get _hasDiscovery =>
-      _configuredBaseUrl.trim().isEmpty && _discoveryUrl.trim().isNotEmpty;
+      _configuredBaseUrl.trim().isEmpty &&
+      (!kIsWeb || _discoveryUrl.trim().isNotEmpty);
 
   static Future<void> initialize() async {
     if (!_hasDiscovery) return;
@@ -46,9 +67,10 @@ class ApiConfig {
     String path,
     Future<http.Response> Function(Uri uri) request, {
     Duration timeout = const Duration(seconds: 30),
+    String? token,
   }) {
     final deadline = DateTime.now().add(timeout);
-    return _sendWithinBudget(path, request, deadline).timeout(timeout);
+    return _sendWithinBudget(path, request, deadline, token).timeout(timeout);
   }
 
   static Duration _remaining(DateTime deadline) {
@@ -63,17 +85,20 @@ class ApiConfig {
     String path,
     Future<http.Response> Function(Uri uri) request,
     DateTime deadline,
+    String? token,
   ) async {
     final baseUrl = await _resolveBaseUrl();
     late final http.Response response;
     try {
-      response = await _sendOnce(baseUrl, path, request, _remaining(deadline));
+      response =
+          await _sendOnce(baseUrl, path, request, _remaining(deadline), token);
     } on IOException catch (error, stackTrace) {
       return _retryAfterConnectionFailure(
         baseUrl,
         path,
         request,
         deadline,
+        token,
         error,
         stackTrace,
       );
@@ -83,6 +108,7 @@ class ApiConfig {
         path,
         request,
         deadline,
+        token,
         error,
         stackTrace,
       );
@@ -92,16 +118,21 @@ class ApiConfig {
         path,
         request,
         deadline,
+        token,
         error,
         stackTrace,
       );
     }
     if (!_hasDiscovery || response.statusCode < 502) return response;
 
-    await _forgetFailedBaseUrl(baseUrl);
-    final refreshedBaseUrl = await _discover();
-    if (refreshedBaseUrl == baseUrl) return response;
-    return _sendOnce(refreshedBaseUrl, path, request, _remaining(deadline));
+    final String refreshedBaseUrl;
+    try {
+      refreshedBaseUrl = await _resolveBaseUrl(failedBaseUrl: baseUrl);
+    } on ApiDiscoveryException {
+      return response;
+    }
+    return _sendOnce(
+        refreshedBaseUrl, path, request, _remaining(deadline), token);
   }
 
   static Future<http.Response> _retryAfterConnectionFailure(
@@ -109,174 +140,154 @@ class ApiConfig {
     String path,
     Future<http.Response> Function(Uri uri) request,
     DateTime deadline,
+    String? token,
     Object error,
     StackTrace stackTrace,
   ) async {
     if (!_hasDiscovery) Error.throwWithStackTrace(error, stackTrace);
-    await _forgetFailedBaseUrl(baseUrl);
-    final refreshedBaseUrl = await _discover();
-    if (refreshedBaseUrl == baseUrl) {
-      Error.throwWithStackTrace(error, stackTrace);
-    }
-    return _sendOnce(refreshedBaseUrl, path, request, _remaining(deadline));
+    final refreshedBaseUrl = await _resolveBaseUrl(failedBaseUrl: baseUrl);
+    return _sendOnce(
+        refreshedBaseUrl, path, request, _remaining(deadline), token);
   }
 
-  static Future<void> _forgetFailedBaseUrl(String failedBaseUrl) async {
-    if (_cachedBaseUrl != failedBaseUrl) return;
-    _cachedBaseUrl = null;
-    final preferences = await SharedPreferences.getInstance();
-    if (preferences.getString(_cachedBaseUrlKey) == failedBaseUrl) {
-      await preferences.remove(_cachedBaseUrlKey);
-    }
-  }
-
-  static Future<String> _resolveBaseUrl() async {
-    if (_configuredBaseUrl.trim().isNotEmpty) {
-      return normalizeBaseUrl(_configuredBaseUrl);
-    }
+  static Future<String> _resolveBaseUrl({String? failedBaseUrl}) async {
     if (!_hasDiscovery) return baseUrl;
-
-    await (_cacheLoad ??= _loadCachedBaseUrl());
-    if (_cachedBaseUrl != null) return _cachedBaseUrl!;
-    return _discover();
-  }
-
-  static Future<void> _loadCachedBaseUrl() async {
-    final preferences = await SharedPreferences.getInstance();
-    final cached = preferences.getString(_cachedBaseUrlKey);
-    if (cached == null) return;
-    try {
-      final normalized = normalizeBaseUrl(cached);
-      final uri = Uri.parse(normalized);
-      if (uri.scheme == 'https' && uri.host.endsWith('.trycloudflare.com')) {
-        if (await _isHealthy(normalized)) {
-          _cachedBaseUrl = normalized;
-          return;
-        }
-        await preferences.remove(_cachedBaseUrlKey);
-      } else {
-        await preferences.remove(_cachedBaseUrlKey);
-      }
-    } on FormatException {
-      await preferences.remove(_cachedBaseUrlKey);
-    } on ArgumentError {
-      await preferences.remove(_cachedBaseUrlKey);
+    if (failedBaseUrl != null && _cachedBaseUrl == failedBaseUrl) {
+      _cachedBaseUrl = null;
     }
-  }
+    final cached = _cachedBaseUrl;
+    if (cached != null) return cached;
 
-  static Future<String> _discover() {
-    if (_discoveryInFlight != null) return _discoveryInFlight!;
-    final future = _discoverOrLocal();
-    _discoveryInFlight = future;
-    return future.whenComplete(() {
-      _discoveryInFlight = null;
+    return _resolutionInFlight ??=
+        _loadOrDiscover(failedBaseUrl).whenComplete(() {
+      _resolutionInFlight = null;
     });
   }
 
-  static Future<String> _discoverOrLocal() async {
+  static Future<String> _loadOrDiscover(String? failedBaseUrl) async {
+    final preferences = await SharedPreferences.getInstance();
+    final client = http.Client();
+    final stop = Completer<void>();
     try {
-      return await _fetchDiscoveredBaseUrl();
-    } on ApiDiscoveryException {
-      // The platform/configured local origin is usable only if it is healthy.
-      if (await _isHealthy(baseUrl)) return baseUrl;
-      rethrow;
+      final saved = preferences.getString(_cachedBaseUrlKey);
+      if (saved != null) {
+        final candidate = _savedBaseUrl(saved);
+        _activeBaseUrl ??= candidate;
+        if (candidate != null &&
+            candidate != failedBaseUrl &&
+            await isKaripaBackend(client, candidate, _healthTimeout)) {
+          return await _activateBackend(candidate);
+        }
+        await preferences.remove(_cachedBaseUrlKey);
+      }
+      final localBaseUrl = baseUrl;
+      final discovered = await firstDiscoveredBackend([
+        if (_discoveryUrl.trim().isNotEmpty)
+          _discoverFromWorker(client, failedBaseUrl),
+        if (!kIsWeb) discoverWifiBackend(stop, excludedBaseUrl: failedBaseUrl),
+        if (localBaseUrl != failedBaseUrl)
+          isKaripaBackend(client, localBaseUrl, _healthTimeout)
+              .then((healthy) => healthy ? localBaseUrl : null),
+      ]);
+      stop.complete();
+      if (discovered == null) {
+        throw const ApiDiscoveryException(
+          'Could not find a running Karipa backend on Wi-Fi or through the tunnel. Check that the backend is running and try again.',
+        );
+      }
+      await preferences.setString(_cachedBaseUrlKey, discovered);
+      return await _activateBackend(discovered);
+    } finally {
+      if (!stop.isCompleted) stop.complete();
+      client.close();
     }
   }
 
-  static Future<bool> _isHealthy(String baseUrl) async {
-    try {
-      final response = await http
-          .get(Uri.parse('$baseUrl/health'))
-          .timeout(const Duration(seconds: 3));
-      final dynamic body =
-          response.statusCode == 200 ? jsonDecode(response.body) : null;
-      return body is Map && body['success'] == true;
-    } catch (_) {
-      return false;
+  static Future<String> _activateBackend(String url) async {
+    final previous = _activeBaseUrl;
+    _activeBaseUrl = url;
+    if (previous != null && previous != url) {
+      await session?.validateBackend(Uri.parse('$url/auth/me'));
     }
+    return _cachedBaseUrl = url;
   }
 
-  static Future<String> _fetchDiscoveredBaseUrl() async {
+  static String? _savedBaseUrl(String saved) {
+    try {
+      final normalized = normalizeBaseUrl(saved);
+      final uri = Uri.parse(normalized);
+      if (_isQuickTunnel(uri) || normalized == baseUrl) return normalized;
+      if (!kIsWeb &&
+          uri.scheme == 'http' &&
+          uri.port == 3000 &&
+          uri.path == '/api' &&
+          uri.userInfo.isEmpty &&
+          InternetAddress.tryParse(uri.host)?.type ==
+              InternetAddressType.IPv4) {
+        return normalized;
+      }
+    } on FormatException {
+      return null;
+    } on ArgumentError {
+      return null;
+    }
+    return null;
+  }
+
+  static bool _isQuickTunnel(Uri uri) =>
+      uri.scheme == 'https' &&
+      uri.host.endsWith('.trycloudflare.com') &&
+      uri.port == 443 &&
+      uri.userInfo.isEmpty &&
+      uri.path == '/api';
+
+  static Future<String?> _discoverFromWorker(
+    http.Client client,
+    String? failedBaseUrl,
+  ) async {
     final endpoint = Uri.tryParse(_discoveryUrl.trim());
     if (endpoint == null ||
         endpoint.scheme != 'https' ||
         endpoint.host.isEmpty ||
         endpoint.hasQuery ||
         endpoint.hasFragment) {
-      throw const ApiDiscoveryException(
-        'API discovery is not configured with a valid HTTPS URL.',
-      );
+      return null;
     }
 
-    late final http.Response response;
     try {
-      response = await http.get(
+      final response = await client.get(
         endpoint,
         headers: const {
           'Accept': 'application/json',
           'Cache-Control': 'no-cache'
         },
       ).timeout(_discoveryTimeout);
+      if (response.statusCode != 200) return null;
+
+      final payload = jsonDecode(response.body);
+      if (payload is! Map ||
+          payload['success'] != true ||
+          payload['url'] is! String) {
+        return null;
+      }
+      final candidate = normalizeBaseUrl(payload['url'] as String);
+      if (candidate == failedBaseUrl || !_isQuickTunnel(Uri.parse(candidate))) {
+        return null;
+      }
+      return await isKaripaBackend(client, candidate, _healthTimeout)
+          ? candidate
+          : null;
     } on IOException {
-      throw const ApiDiscoveryException(
-        'The API discovery service is unreachable. Check your internet connection.',
-      );
+      return null;
     } on http.ClientException {
-      throw const ApiDiscoveryException(
-        'The API discovery service is unreachable. Check your internet connection.',
-      );
+      return null;
     } on TimeoutException {
-      throw const ApiDiscoveryException(
-        'API tunnel discovery timed out. Check your internet connection and try again.',
-      );
-    }
-    if (response.statusCode != 200) {
-      throw ApiDiscoveryException(
-        'Could not discover the current API tunnel (HTTP ${response.statusCode}). '
-        'Check that the backend, tunnel, and discovery service are running.',
-      );
-    }
-
-    final dynamic payload;
-    try {
-      payload = jsonDecode(response.body);
+      return null;
     } on FormatException {
-      throw const ApiDiscoveryException(
-        'The API discovery service returned invalid JSON.',
-      );
-    }
-    if (payload is! Map ||
-        payload['success'] != true ||
-        payload['url'] is! String) {
-      throw const ApiDiscoveryException(
-        'The API discovery service did not return an active tunnel URL.',
-      );
-    }
-
-    final String discoveredBaseUrl;
-    try {
-      discoveredBaseUrl = normalizeBaseUrl(payload['url'] as String);
-    } on FormatException {
-      throw const ApiDiscoveryException(
-        'The discovery service returned an invalid tunnel URL.',
-      );
+      return null;
     } on ArgumentError {
-      throw const ApiDiscoveryException(
-        'The discovery service returned an invalid tunnel URL.',
-      );
+      return null;
     }
-    final discoveredUri = Uri.parse(discoveredBaseUrl);
-    if (discoveredUri.scheme != 'https' ||
-        !discoveredUri.host.endsWith('.trycloudflare.com')) {
-      throw const ApiDiscoveryException(
-        'The discovery service returned an invalid Cloudflare Quick Tunnel URL.',
-      );
-    }
-
-    final preferences = await SharedPreferences.getInstance();
-    await preferences.setString(_cachedBaseUrlKey, discoveredBaseUrl);
-    _cachedBaseUrl = discoveredBaseUrl;
-    return discoveredBaseUrl;
   }
 
   static Future<http.Response> _sendOnce(
@@ -284,16 +295,44 @@ class ApiConfig {
     String path,
     Future<http.Response> Function(Uri uri) request,
     Duration timeout,
-  ) {
+    String? token,
+  ) async {
+    final auth = session;
+    if (token != null && auth != null && auth.token != token) {
+      throw const SessionExpiredException();
+    }
     final uri = Uri.parse('$baseUrl$path');
-    return request(uri).timeout(timeout);
+    final response = await request(uri).timeout(timeout);
+    if (token != null) {
+      if (isUnauthorized(response)) {
+        if (_activeBaseUrl == null || _activeBaseUrl == baseUrl) {
+          await auth?.expireSession(token);
+        }
+        throw const SessionExpiredException();
+      }
+      if (auth != null && auth.token != token) {
+        throw const SessionExpiredException();
+      }
+    }
+    return response;
+  }
+
+  static bool isUnauthorized(http.Response response) {
+    if (response.statusCode == 401) return true;
+    if (response.statusCode < 400) return false;
+    try {
+      final body = jsonDecode(response.body);
+      return body is Map && body['message'] == 'Invalid or expired token';
+    } on FormatException {
+      return false;
+    }
   }
 
   @visibleForTesting
   static void resetForTesting() {
     _cachedBaseUrl = null;
-    _discoveryInFlight = null;
-    _cacheLoad = null;
+    _activeBaseUrl = null;
+    _resolutionInFlight = null;
   }
 
   static String normalizeBaseUrl(String value) {

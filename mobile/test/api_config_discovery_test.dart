@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ const discoveryEndpoint = String.fromEnvironment('API_DISCOVERY_URL',
     defaultValue: ApiConfig.defaultDiscoveryUrl);
 String get cachedBaseUrlKey =>
     'discoveredApiBaseUrl:${Uri.encodeComponent(discoveryEndpoint)}';
+const karipaHealth = '{"status":"ok","service":"karipa-backend"}';
 
 void main() {
   setUp(() async {
@@ -45,7 +47,9 @@ void main() {
       },
       () => MockClient((request) async {
         if (request.url.path == '/api/health') {
-          return http.Response('{"success":true}', 200);
+          return request.url.host == 'first-tunnel.trycloudflare.com'
+              ? http.Response(karipaHealth, 200)
+              : http.Response('{"success":true}', 200);
         }
         discoveryRequests++;
         expect(request.url.toString(), discoveryEndpoint);
@@ -97,7 +101,9 @@ void main() {
       },
       () => MockClient((request) async {
         if (request.url.path == '/api/health') {
-          return http.Response('{"success":true}', 200);
+          return request.url.host.endsWith('.trycloudflare.com')
+              ? http.Response(karipaHealth, 200)
+              : http.Response('', 404);
         }
         discoveryRequests++;
         expect(request.url.toString(), discoveryEndpoint);
@@ -149,7 +155,9 @@ void main() {
       },
       () => MockClient((request) async {
         if (request.url.path == '/api/health') {
-          return http.Response('{"success":true}', 200);
+          return request.url.host.endsWith('.trycloudflare.com')
+              ? http.Response(karipaHealth, 200)
+              : http.Response('', 404);
         }
         return http.Response(
             jsonEncode({
@@ -209,8 +217,15 @@ void main() {
     },
         () => MockClient((request) async {
               if (request.url.path == '/api/health') {
+                if (request.url.host == 'fresh.trycloudflare.com') {
+                  return http.Response(karipaHealth, 200);
+                }
                 throw http.ClientException('DNS ENOTFOUND');
               }
+              expect(
+                  (await SharedPreferences.getInstance())
+                      .getString(cachedBaseUrlKey),
+                  isNull);
               return http.Response(
                   jsonEncode({
                     'success': true,
@@ -232,10 +247,40 @@ void main() {
     },
         () => MockClient((request) async {
               if (request.url.path == '/api/health') {
-                return http.Response('{"success":true}', 200);
+                return request.url.host == Uri.parse(ApiConfig.baseUrl).host
+                    ? http.Response(karipaHealth, 200)
+                    : http.Response('', 404);
               }
               return http.Response('Discovery unavailable', 503);
             }));
     expect(destination.toString(), '${ApiConfig.baseUrl}/routes/generate');
+  });
+
+  test('uses a healthy local backend while the Worker is still pending',
+      skip: discoveryEndpoint.isEmpty ? 'Requires discovery define' : false,
+      () async {
+    final worker = Completer<http.Response>();
+    var workerRequests = 0;
+    try {
+      await http.runWithClient(
+        () => ApiConfig.send('/auth/profile', (uri) async {
+          expect(uri.toString(), '${ApiConfig.baseUrl}/auth/profile');
+          expect(worker.isCompleted, isFalse);
+          return http.Response('{}', 200);
+        }),
+        () => MockClient((request) async {
+          if (request.url.toString() == discoveryEndpoint) {
+            workerRequests++;
+            return worker.future;
+          }
+          return request.url.host == Uri.parse(ApiConfig.baseUrl).host
+              ? http.Response(karipaHealth, 200)
+              : http.Response('{}', 404);
+        }),
+      );
+      expect(workerRequests, 1);
+    } finally {
+      worker.complete(http.Response('{}', 503));
+    }
   });
 }
