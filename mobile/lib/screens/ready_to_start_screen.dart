@@ -27,7 +27,7 @@ class ReadyToStartScreen extends StatelessWidget {
     final accent =
         KaripaGreenAccent.activityHero(scheme.surface, scheme.brightness);
     final hasPlanningLocation = currentLocation != null;
-    final gpsColor =
+    final statusColor =
         hasPlanningLocation ? scheme.primary : scheme.onSurfaceVariant;
     return Scaffold(
       backgroundColor: scheme.surface,
@@ -41,18 +41,68 @@ class ReadyToStartScreen extends StatelessWidget {
           style: TextStyle(color: scheme.primary, fontWeight: FontWeight.bold),
         ),
       ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.only(bottom: AppSpacing.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+          child: ElevatedButton(
+            onPressed: () {
+              Navigator.pushReplacementNamed(
+                context,
+                '/active_tracking',
+                arguments: {
+                  'route': route,
+                  'activity': activity,
+                  'initialPosition': currentLocation,
+                },
+              );
+            },
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size.fromHeight(56),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.md,
+              ),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
+            ),
+            child: const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.play_arrow, size: 28),
+                SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'START ACTIVITY',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.0,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
       body: SafeArea(
+        bottom: false,
         child: CustomScrollView(
           slivers: [
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Padding(
-                padding: const EdgeInsets.all(24.0),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.xl,
+                AppSpacing.xl,
+                AppSpacing.xl,
+                AppSpacing.lg,
+              ),
+              sliver: SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Spacer(),
-
                     // Circular activity hero
                     Center(
                       child: Container(
@@ -86,6 +136,7 @@ class ReadyToStartScreen extends StatelessWidget {
                     Center(
                       child: Text(
                         route.name,
+                        textAlign: TextAlign.center,
                         style: TextStyle(
                             fontSize: 16,
                             color:
@@ -184,7 +235,7 @@ class ReadyToStartScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 20),
 
-                    // GPS Status Badge
+                    // Planning location status
                     Container(
                       padding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 12),
@@ -201,7 +252,7 @@ class ReadyToStartScreen extends StatelessWidget {
                             width: 10,
                             height: 10,
                             decoration: BoxDecoration(
-                              color: gpsColor,
+                              color: statusColor,
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -213,7 +264,7 @@ class ReadyToStartScreen extends StatelessWidget {
                                   : 'No GPS position from planning',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                  color: gpsColor,
+                                  color: statusColor,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600),
                             ),
@@ -221,46 +272,6 @@ class ReadyToStartScreen extends StatelessWidget {
                         ],
                       ),
                     ),
-
-                    const Spacer(),
-
-                    // Start Activity Action
-                    ElevatedButton(
-                      onPressed: () {
-                        Navigator.pushReplacementNamed(
-                          context,
-                          '/active_tracking',
-                          arguments: {
-                            'route': route,
-                            'activity': activity,
-                            'initialPosition': currentLocation,
-                          },
-                        );
-                      },
-                      style: ElevatedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(56),
-                        shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16)),
-                      ),
-                      child: const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.play_arrow, size: 28),
-                          SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              'START ACTIVITY',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 1.0),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
                   ],
                 ),
               ),

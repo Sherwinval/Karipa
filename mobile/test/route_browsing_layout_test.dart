@@ -633,6 +633,112 @@ void main() {
     });
   }
 
+  for (final brightness in Brightness.values) {
+    for (final (size, scale, hasLocation) in [
+      (const Size(390, 844), 1.0, true),
+      (const Size(320, 640), 2.0, true),
+      (const Size(320, 640), 2.0, false),
+      (const Size(640, 320), 2.0, false),
+    ]) {
+      testWidgets(
+          'Ready to Start footer at $size text $scale ${brightness.name}, planning location $hasLocation',
+          (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        tester.view.padding = const FakeViewPadding(top: 24, bottom: 24);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetPadding);
+        SharedPreferences.setMockInitialValues({});
+        final route = _route({
+          'name': 'Neighborhood loop via Riverside Park and the East Promenade',
+          'geometry': {
+            'coordinates': [
+              [121.147, 14.08],
+              [121.149, 14.081],
+              [121.148, 14.083],
+              [121.147, 14.08],
+            ],
+          },
+        });
+        final position = hasLocation ? _currentLocation : null;
+        final tile = base64Decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AAAAAAAABQABZHiVOAAAAABJRU5ErkJggg==');
+        RouteSettings? tracking;
+        await http.runWithClient(() async {
+          await tester.pumpWidget(ChangeNotifierProvider(
+            create: (_) => UnitPreferences(),
+            child: MaterialApp(
+              theme: AppTheme.buildTheme(
+                  brightness: brightness, useGoogleFonts: false),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context)
+                    .copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: ReadyToStartScreen(
+                route: route,
+                activity: 'running',
+                currentLocation: position,
+              ),
+              onGenerateRoute: (settings) {
+                tracking = settings;
+                return MaterialPageRoute<void>(
+                    builder: (_) => const Scaffold());
+              },
+            ),
+          ));
+          await tester.pumpAndSettle();
+
+          final button = find.widgetWithText(ElevatedButton, 'START ACTIVITY');
+          final initialButtonRect = tester.getRect(button);
+          expect(button.hitTestable(), findsOneWidget);
+          expect(
+              initialButtonRect.height,
+              scale == 2 && size.width == 320
+                  ? greaterThan(56)
+                  : greaterThanOrEqualTo(56));
+          expect(initialButtonRect.width, size.width - 48);
+          expect(initialButtonRect.bottom, lessThanOrEqualTo(size.height - 24));
+          expect(find.text(route.name), findsOneWidget);
+          expect(
+              tester
+                  .widget<RouteMapWidget>(find.byType(RouteMapWidget))
+                  .routePoints,
+              same(route.coordinates));
+
+          final status = find.text(hasLocation
+              ? 'Planning location available'
+              : 'No GPS position from planning');
+          final card =
+              find.ancestor(of: status, matching: find.byType(Container));
+          final viewport = find.ancestor(
+              of: status, matching: find.byType(CustomScrollView));
+          final scroll = Scrollable.of(tester.element(status)).position;
+          scroll.jumpTo(scroll.maxScrollExtent);
+          await tester.pumpAndSettle();
+          final cardRect = tester.getRect(card);
+          expect(
+              cardRect.top, greaterThanOrEqualTo(tester.getRect(viewport).top));
+          expect(initialButtonRect.top - cardRect.bottom, closeTo(16, 0.1));
+          expect(tester.getRect(button), initialButtonRect);
+          await tester.tap(button);
+          await tester.pumpAndSettle();
+          expect(tracking?.name, '/active_tracking');
+          expect(tracking?.arguments, {
+            'route': route,
+            'activity': 'running',
+            'initialPosition': position,
+          });
+          expect(tester.takeException(), isNull);
+          await tester.pumpWidget(const SizedBox.shrink());
+        },
+            () => MockClient((_) async => http.Response.bytes(tile, 200,
+                headers: {'content-type': 'image/png'})));
+      });
+    }
+  }
+
   testWidgets(
       'map geometry, gestures, controller and recenter survive disclosure and scrolling',
       (tester) async {

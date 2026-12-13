@@ -6,6 +6,15 @@ extension _RoutePlanningSlider on _RoutePlanningScreenState {
     final colorScheme = Theme.of(context).colorScheme;
     final hasCustomDistanceInput = _hasCustomDistanceInput;
     final hasInvalidCustomDistance = _hasInvalidCustomDistance;
+    final highContrast = MediaQuery.highContrastOf(context);
+    final dark = colorScheme.brightness == Brightness.dark;
+    final rim = highContrast ? colorScheme.onSurface : colorScheme.outline;
+    final highlight = highContrast
+        ? Colors.transparent
+        : (dark ? colorScheme.onSurface : Colors.white)
+            .withValues(alpha: dark ? 0.06 : 0.46);
+    final cardSurface = colorScheme.surfaceContainerLow;
+    final sliderBase = SliderTheme.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final theme = Theme.of(context);
@@ -14,37 +23,56 @@ extension _RoutePlanningSlider on _RoutePlanningScreenState {
           fontWeight: FontWeight.w800,
         );
         final direction = Directionality.of(context);
-        final markerMeasurements =
-            _RoutePlanningScreenState._distancePresetsKm.map((distance) {
-          final label = '${distance.toInt()} km';
-          final textPainter = TextPainter(
-            text: TextSpan(
-              text: label,
-              style: emphasizedMarkerStyle,
-            ),
-            textDirection: direction,
-            textScaler: MediaQuery.textScalerOf(context),
-            maxLines: 1,
-          )..layout();
-          return (
-            distance: distance,
-            label: label,
-            width: textPainter.width,
-            height: textPainter.height,
-          );
-        }).toList(growable: false);
-        final maximumMarkerWidth =
-            markerMeasurements.map((marker) => marker.width).reduce(
-                  (first, second) => first > second ? first : second,
-                );
-        final sliderHorizontalInset = math
-            .max(
+        final textScaler = MediaQuery.textScalerOf(context);
+        List<({double distance, String label, double width, double height})>
+            measureMarkers({required bool includeUnit}) {
+          return _RoutePlanningScreenState._distancePresetsKm.map((distance) {
+            final label = '${distance.toInt()}${includeUnit ? ' km' : ''}';
+            final textPainter = TextPainter(
+              text: TextSpan(text: label, style: emphasizedMarkerStyle),
+              textDirection: direction,
+              textScaler: textScaler,
+              maxLines: 1,
+            )..layout();
+            final measurement = (
+              distance: distance,
+              label: label,
+              width: textPainter.width,
+              height: textPainter.height,
+            );
+            textPainter.dispose();
+            return measurement;
+          }).toList(growable: false);
+        }
+
+        const markerScale = 1.12;
+        // Leave room for the snap animation, including its ease-out overshoot.
+        const markerPaintScale = 1.14;
+        const trackRadius = _RoutePlanningScreenState._sliderTrackHeight / 2;
+        double insetFor(double labelWidth) => math.max(
               _RoutePlanningScreenState._sliderOverlayRadius,
-              maximumMarkerWidth / 2,
-            )
-            .toDouble();
-        final trackInset = sliderHorizontalInset +
-            _RoutePlanningScreenState._sliderTrackHeight / 2;
+              labelWidth * markerPaintScale / 2 - trackRadius,
+            );
+        var markerMeasurements = measureMarkers(includeUnit: true);
+        final endLabelWidth = markerMeasurements.last.width;
+        final endpointSeparation =
+            constraints.maxWidth - 2 * (insetFor(endLabelWidth) + trackRadius);
+        if (endpointSeparation <
+            (markerMeasurements.first.width + endLabelWidth) *
+                    markerPaintScale /
+                    2 +
+                AppSpacing.xs) {
+          // The selected distance and slider semantics already supply the unit.
+          markerMeasurements = measureMarkers(includeUnit: false);
+        }
+        final maximumMarkerWidth =
+            markerMeasurements.map((marker) => marker.width).reduce(math.max);
+        final sliderHorizontalInset = math.min(
+          math.max(maximumMarkerWidth / 2, insetFor(maximumMarkerWidth)),
+          constraints.maxWidth / 4,
+        );
+        // The track shape uses the rounded cap centers for thumb travel.
+        final trackInset = sliderHorizontalInset + trackRadius;
         final markerTrackWidth = math
             .max(
               0.0,
@@ -71,10 +99,16 @@ extension _RoutePlanningSlider on _RoutePlanningScreenState {
         bool hasRoomForMarker(int candidateIndex) {
           final candidate = markerMeasurements[candidateIndex];
           final candidateCenter = markerCenter(candidateIndex);
+          final halfWidth = candidate.width * markerPaintScale / 2;
+          if (candidateCenter - halfWidth < 0 ||
+              candidateCenter + halfWidth > constraints.maxWidth) {
+            return false;
+          }
           return visibleMarkerIndices.every((index) {
             final existing = markerMeasurements[index];
             final minimumGap =
-                (candidate.width + existing.width) / 2 + AppSpacing.sm;
+                (candidate.width + existing.width) * markerPaintScale / 2 +
+                    AppSpacing.xs;
             return (candidateCenter - markerCenter(index)).abs() >= minimumGap;
           });
         }
@@ -112,7 +146,7 @@ extension _RoutePlanningSlider on _RoutePlanningScreenState {
                   curve: Curves.easeOutBack,
                   scale: isRecentlySnapped &&
                           !MediaQuery.disableAnimationsOf(context)
-                      ? 1.12
+                      ? markerScale
                       : 1,
                   child: Text(
                     marker.label,
@@ -137,22 +171,27 @@ extension _RoutePlanningSlider on _RoutePlanningScreenState {
             markerMeasurements.map((marker) => marker.height).reduce(
                   (first, second) => first > second ? first : second,
                 );
-        final sliderTheme = SliderTheme.of(context).copyWith(
-          padding: EdgeInsets.zero,
+        final sliderTheme = sliderBase.copyWith(
           trackHeight: _RoutePlanningScreenState._sliderTrackHeight,
-          trackShape: const _DistanceSliderTrackShape(),
-          thumbShape: const RoundSliderThumbShape(
-            enabledThumbRadius: _RoutePlanningScreenState._sliderThumbRadius,
+          activeTrackColor: sliderBase.activeTrackColor ?? colorScheme.primary,
+          inactiveTrackColor: highContrast
+              ? cardSurface
+              : colorScheme.primary.withValues(alpha: dark ? 0.12 : 0.07),
+          disabledActiveTrackColor: Color.alphaBlend(
+            colorScheme.onSurface.withValues(alpha: 0.21),
+            cardSurface,
           ),
+          disabledInactiveTrackColor: cardSurface,
+          thumbColor: sliderBase.thumbColor ?? colorScheme.primary,
+          activeTickMarkColor: colorScheme.onPrimary,
+          inactiveTickMarkColor: colorScheme.onSurfaceVariant,
+          showValueIndicator: ShowValueIndicator.onlyForDiscrete,
+          trackShape: _DistanceSliderTrackShape(rim: rim, highlight: highlight),
+          thumbShape: _DistanceSliderThumbShape(edge: colorScheme.onPrimary),
           overlayShape: const RoundSliderOverlayShape(
             overlayRadius: _RoutePlanningScreenState._sliderOverlayRadius,
           ),
-          tickMarkShape: const _DistancePresetTickMarkShape(
-            minimum: _RoutePlanningScreenState._minimumTargetDistanceKm,
-            maximum: _RoutePlanningScreenState._maximumTargetDistanceKm,
-            step: _RoutePlanningScreenState._targetDistanceStepKm,
-            presets: _RoutePlanningScreenState._distancePresetsKm,
-          ),
+          tickMarkShape: SliderTickMarkShape.noTickMark,
         );
 
         return Column(
@@ -169,29 +208,32 @@ extension _RoutePlanningSlider on _RoutePlanningScreenState {
                         ? 'The custom distance is invalid. Correct or clear the field to use the standard slider.'
                         : 'The custom target is active. Clear the custom distance field to use this 3 to 30 kilometer slider.'
                     : 'Drag or tap the track to adjust between 3 and 30 kilometers in 0.5 kilometer increments.',
-                child: Slider(
-                  onChangeStart: (_) => _snappedPresetsDuringGesture.clear(),
-                  onChangeEnd: (_) => _snappedPresetsDuringGesture.clear(),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: sliderHorizontalInset,
+                child: SizedBox(
+                  height: AppSizes.touchTarget,
+                  child: Slider(
+                    onChangeStart: (_) => _snappedPresetsDuringGesture.clear(),
+                    onChangeEnd: (_) => _snappedPresetsDuringGesture.clear(),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: sliderHorizontalInset,
+                    ),
+                    value: _targetDistanceKm,
+                    min: _RoutePlanningScreenState._minimumTargetDistanceKm,
+                    max: _RoutePlanningScreenState._maximumTargetDistanceKm,
+                    divisions:
+                        ((_RoutePlanningScreenState._maximumTargetDistanceKm -
+                                    _RoutePlanningScreenState
+                                        ._minimumTargetDistanceKm) /
+                                _RoutePlanningScreenState._targetDistanceStepKm)
+                            .round(),
+                    label: hasCustomDistanceInput
+                        ? 'Standard range only'
+                        : '${_targetDistanceKm.toStringAsFixed(1)} km',
+                    semanticFormatterCallback: (value) =>
+                        '${value.toStringAsFixed(1)} kilometers',
+                    onChanged: hasCustomDistanceInput || _isGenerating
+                        ? null
+                        : _handleStandardDistanceChanged,
                   ),
-                  value: _targetDistanceKm,
-                  min: _RoutePlanningScreenState._minimumTargetDistanceKm,
-                  max: _RoutePlanningScreenState._maximumTargetDistanceKm,
-                  divisions:
-                      ((_RoutePlanningScreenState._maximumTargetDistanceKm -
-                                  _RoutePlanningScreenState
-                                      ._minimumTargetDistanceKm) /
-                              _RoutePlanningScreenState._targetDistanceStepKm)
-                          .round(),
-                  label: hasCustomDistanceInput
-                      ? 'Standard range only'
-                      : '${_targetDistanceKm.toStringAsFixed(1)} km',
-                  semanticFormatterCallback: (value) =>
-                      '${value.toStringAsFixed(1)} kilometers',
-                  onChanged: hasCustomDistanceInput || _isGenerating
-                      ? null
-                      : _handleStandardDistanceChanged,
                 ),
               ),
             ),
@@ -219,8 +261,33 @@ extension _RoutePlanningSlider on _RoutePlanningScreenState {
   }
 }
 
-class _DistanceSliderTrackShape extends RoundedRectSliderTrackShape {
-  const _DistanceSliderTrackShape();
+class _DistanceSliderTrackShape extends SliderTrackShape
+    with BaseSliderTrackShape {
+  const _DistanceSliderTrackShape({required this.rim, required this.highlight});
+
+  final Color rim;
+  final Color highlight;
+
+  @override
+  Rect getPreferredRect({
+    required RenderBox parentBox,
+    Offset offset = Offset.zero,
+    required SliderThemeData sliderTheme,
+    bool isEnabled = false,
+    bool isDiscrete = false,
+  }) {
+    final rail = super.getPreferredRect(
+      parentBox: parentBox,
+      offset: offset,
+      sliderTheme: sliderTheme,
+      isEnabled: isEnabled,
+      isDiscrete: isDiscrete,
+    );
+    final cap = math.min(rail.height, rail.width) / 2;
+    // Flutter uses this rect for pointer input and thumb placement.
+    return Rect.fromLTRB(
+        rail.left + cap, rail.top, rail.right - cap, rail.bottom);
+  }
 
   @override
   void paint(
@@ -234,80 +301,121 @@ class _DistanceSliderTrackShape extends RoundedRectSliderTrackShape {
     Offset? secondaryOffset,
     bool isDiscrete = false,
     bool isEnabled = false,
-    double additionalActiveTrackHeight = 2,
   }) {
-    super.paint(context, offset,
-        parentBox: parentBox,
-        sliderTheme: sliderTheme,
-        enableAnimation: enableAnimation,
-        textDirection: textDirection,
-        thumbCenter: thumbCenter,
-        secondaryOffset: secondaryOffset,
-        isDiscrete: isDiscrete,
-        isEnabled: isEnabled,
-        additionalActiveTrackHeight: 0);
+    final travel = getPreferredRect(
+      parentBox: parentBox,
+      offset: offset,
+      sliderTheme: sliderTheme,
+      isEnabled: isEnabled,
+      isDiscrete: isDiscrete,
+    );
+    final radius = travel.height / 2;
+    final track = Rect.fromLTRB(
+        travel.left - radius, travel.top, travel.right + radius, travel.bottom);
+    final rail = RRect.fromRectAndRadius(track, Radius.circular(radius));
+    final enabled = enableAnimation.value;
+    final canvas = context.canvas;
+    canvas.drawRRect(
+      rail,
+      Paint()
+        ..color = Color.lerp(sliderTheme.disabledInactiveTrackColor,
+            sliderTheme.inactiveTrackColor, enabled)!,
+    );
+    canvas.drawRRect(
+      rail.deflate(0.5),
+      Paint()
+        ..color = Color.lerp(rim.withValues(alpha: 0.45), rim, enabled)!
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+    if (highlight.a > 0 && track.width > track.height) {
+      canvas.drawLine(
+        Offset(track.left + radius, track.top + 2),
+        Offset(track.right - radius, track.top + 2),
+        Paint()
+          ..strokeWidth = 1
+          ..strokeCap = StrokeCap.round
+          ..color = highlight.withValues(alpha: highlight.a * enabled),
+      );
+    }
+
+    final leftToRight = textDirection == TextDirection.ltr;
+    final activeSide = leftToRight
+        ? Rect.fromLTRB(track.left, track.top, thumbCenter.dx, track.bottom)
+        : Rect.fromLTRB(thumbCenter.dx, track.top, track.right, track.bottom);
+    canvas.save();
+    canvas.clipRect(activeSide, doAntiAlias: false);
+    canvas.drawRRect(
+      rail,
+      Paint()
+        ..color = Color.lerp(sliderTheme.disabledActiveTrackColor,
+            sliderTheme.activeTrackColor, enabled)!,
+    );
+    canvas.restore();
+
+    // Paint only the presets, in the same coordinate space as the track.
+    final activeTick = Color.lerp(sliderTheme.disabledActiveTickMarkColor,
+        sliderTheme.activeTickMarkColor, enabled)!;
+    final inactiveTick = Color.lerp(sliderTheme.disabledInactiveTickMarkColor,
+        sliderTheme.inactiveTickMarkColor, enabled)!;
+    final tickPaint = Paint();
+    const min = _RoutePlanningScreenState._minimumTargetDistanceKm;
+    const range = _RoutePlanningScreenState._maximumTargetDistanceKm - min;
+    for (final preset in _RoutePlanningScreenState._distancePresetsKm) {
+      final position = (preset - min) / range;
+      final fraction = leftToRight ? position : 1 - position;
+      final x = travel.left + fraction * travel.width;
+      tickPaint.color = activeSide.contains(Offset(x, track.center.dy))
+          ? activeTick
+          : inactiveTick;
+      canvas.drawCircle(Offset(x, track.center.dy), 2, tickPaint);
+    }
   }
 }
 
-class _DistancePresetTickMarkShape extends SliderTickMarkShape {
-  const _DistancePresetTickMarkShape({
-    required this.minimum,
-    required this.maximum,
-    required this.step,
-    required this.presets,
-  });
+class _DistanceSliderThumbShape extends SliderComponentShape {
+  const _DistanceSliderThumbShape({required this.edge});
 
-  final double minimum;
-  final double maximum;
-  final double step;
-  final List<double> presets;
+  static const _radius = _RoutePlanningScreenState._sliderThumbRadius;
+  final Color edge;
 
   @override
-  Size getPreferredSize({
-    required SliderThemeData sliderTheme,
-    required bool isEnabled,
-  }) =>
-      Size.zero;
+  Size getPreferredSize(bool isEnabled, bool isDiscrete) =>
+      const Size.fromRadius(_radius);
 
   @override
   void paint(
     PaintingContext context,
     Offset center, {
+    required Animation<double> activationAnimation,
+    required Animation<double> enableAnimation,
+    required bool isDiscrete,
+    required TextPainter labelPainter,
     required RenderBox parentBox,
     required SliderThemeData sliderTheme,
-    required Animation<double> enableAnimation,
-    required Offset thumbCenter,
-    required bool isEnabled,
     required TextDirection textDirection,
+    required double value,
+    required double textScaleFactor,
+    required Size sizeWithOverflow,
   }) {
-    final trackRect = sliderTheme.trackShape!.getPreferredRect(
-      parentBox: parentBox,
-      sliderTheme: sliderTheme,
-      isEnabled: isEnabled,
-      isDiscrete: true,
-    );
-    final trackPadding = trackRect.height;
-    final adjustedTrackWidth = trackRect.width - trackPadding;
-    if (adjustedTrackWidth <= 0) return;
-
-    var position =
-        (center.dx - trackRect.left - trackPadding / 2) / adjustedTrackWidth;
-    if (textDirection == TextDirection.rtl) position = 1 - position;
-    final intervalCount = ((maximum - minimum) / step).round();
-    final tickIndex = (position * intervalCount).round();
-    final distance = minimum + tickIndex * step;
-    if (!presets.contains(distance)) return;
-
-    final isOnActiveTrack = textDirection == TextDirection.ltr
-        ? center.dx < thumbCenter.dx
-        : center.dx > thumbCenter.dx;
-    final markerColor = isOnActiveTrack
-        ? sliderTheme.activeTickMarkColor!
-        : sliderTheme.inactiveTickMarkColor!;
+    final enabled = enableAnimation.value;
     context.canvas.drawCircle(
       center,
-      2.5,
-      Paint()..color = markerColor,
+      _radius,
+      Paint()
+        ..color = Color.lerp(
+          sliderTheme.disabledThumbColor,
+          sliderTheme.thumbColor,
+          enabled,
+        )!,
+    );
+    context.canvas.drawCircle(
+      center,
+      _radius - 2,
+      Paint()
+        ..color = edge.withValues(alpha: enabled)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
     );
   }
 }

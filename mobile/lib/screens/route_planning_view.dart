@@ -61,20 +61,12 @@ extension _RoutePlanningView on _RoutePlanningScreenState {
                                     ),
                                   ],
                                 )
-                              : const Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(Icons.auto_awesome, size: 20),
-                                    SizedBox(width: 8),
-                                    Flexible(
-                                      child: Text(
-                                        'Generate Routes',
-                                        style: TextStyle(
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.bold),
-                                      ),
-                                    ),
-                                  ],
+                              : const Text(
+                                  'Generate Routes',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold),
                                 ),
                         )),
                   )),

@@ -62,11 +62,9 @@ class _RecordingHeader extends StatelessWidget {
 class _RecordingWidth extends StatelessWidget {
   const _RecordingWidth({
     required this.child,
-    this.horizontalInset = AppSpacing.lg,
   });
 
   final Widget child;
-  final double horizontalInset;
 
   @override
   Widget build(BuildContext context) => Center(
@@ -74,7 +72,7 @@ class _RecordingWidth extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: AppSizes.contentMaxWidth),
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: horizontalInset),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
             child: child,
           ),
         ),
@@ -89,10 +87,11 @@ class _RecordingPair extends StatelessWidget {
 
   final double minColumnWidth;
   final Widget first;
-  final Widget second;
+  final Widget? second;
 
   @override
   Widget build(BuildContext context) {
+    if (second == null) return first;
     final minimum =
         minColumnWidth * (MediaQuery.textScalerOf(context).scale(16) / 16);
     return LayoutBuilder(builder: (context, constraints) {
@@ -102,67 +101,16 @@ class _RecordingPair extends StatelessWidget {
           children: [
             Expanded(child: first),
             const SizedBox(width: AppSpacing.md),
-            Expanded(child: second),
+            Expanded(child: second!),
           ],
         );
       }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [first, const SizedBox(height: AppSpacing.md), second],
+        children: [first, const SizedBox(height: AppSpacing.md), second!],
       );
     });
   }
-}
-
-class _RecordingControls extends StatelessWidget {
-  const _RecordingControls({required this.first, required this.second});
-
-  final Widget first;
-  final Widget second;
-
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, constraints) {
-          final textScale = MediaQuery.textScalerOf(context).scale(16) / 16;
-          final stacked = constraints.maxWidth < 280 * textScale;
-          final buttonWidth = stacked
-              ? constraints.maxWidth
-              : (constraints.maxWidth - AppSpacing.md) / 2;
-          final label = TextPainter(
-            text: TextSpan(
-              text: 'Finish & review',
-              style: Theme.of(context)
-                  .textTheme
-                  .labelLarge
-                  ?.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
-            ),
-            textScaler: MediaQuery.textScalerOf(context),
-            textDirection: Directionality.of(context),
-          )..layout(maxWidth: buttonWidth - 38);
-          final height = (label.height + AppSpacing.md * 2)
-              .clamp(AppSizes.buttonHeight, double.infinity);
-          label.dispose();
-          final firstButton = SizedBox(height: height, child: first);
-          final secondButton = SizedBox(height: height, child: second);
-          if (stacked) {
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                firstButton,
-                const SizedBox(height: AppSpacing.md),
-                secondButton
-              ],
-            );
-          }
-          return Row(
-            children: [
-              Expanded(child: firstButton),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(child: secondButton),
-            ],
-          );
-        },
-      );
 }
 
 class _RecordingMetric extends StatelessWidget {
@@ -170,12 +118,11 @@ class _RecordingMetric extends StatelessWidget {
       {required this.label,
       required this.value,
       required this.style,
-      this.unit,
-      this.semanticLabel});
+      this.unit});
   final String label;
   final String? value;
   final String? unit;
-  final String? semanticLabel;
+
   final TextStyle? style;
 
   @override
@@ -185,7 +132,7 @@ class _RecordingMetric extends StatelessWidget {
         ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     return Semantics(
         label:
-            '${semanticLabel ?? label}, ${value ?? 'unavailable'}${unit == null ? '' : ' $unit'}',
+            '$label, ${value ?? 'unavailable'}${unit == null ? '' : ' $unit'}',
         excludeSemantics: true,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(label, style: labelStyle),
@@ -210,12 +157,14 @@ class _RecordingDisclosure extends StatelessWidget {
     required this.details,
     this.icon,
     this.subtitle,
+    this.metrics = const [],
   });
 
   final String title;
   final String details;
   final IconData? icon;
   final String? subtitle;
+  final List<Widget> metrics;
 
   @override
   Widget build(BuildContext context) {
@@ -238,6 +187,10 @@ class _RecordingDisclosure extends StatelessWidget {
           ? null
           : Text(subtitle!, style: theme.textTheme.bodySmall),
       children: [
+        for (final metric in metrics)
+          Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: metric),
         Text(details,
             style: theme.textTheme.bodySmall
                 ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),

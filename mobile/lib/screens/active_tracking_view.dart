@@ -21,145 +21,113 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
         body: SafeArea(
           bottom: false,
           child: _RecordingWidth(
-            horizontalInset: 0,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // Size the map from the viewport before entering the scroll view.
-                final mapHeight =
-                    (constraints.maxHeight * 0.44).clamp(140.0, 420.0);
-                return SingleChildScrollView(
-                  key: const PageStorageKey('recording-content'),
-                  // The side gutters allow a page swipe alongside the map.
-                  padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.sm, 0, AppSpacing.sm, AppSpacing.lg),
-                  child: Column(
+              child: LayoutBuilder(builder: (context, constraints) {
+            final header = _RecordingHeader(
+                activityName: activityName,
+                hasStarted: _hasStarted,
+                paused: _isPaused,
+                onClose: _confirmFinishActivity);
+            final selector = _buildViewSelector(context);
+            final wide =
+                constraints.maxWidth >= 560 && constraints.maxHeight < 360;
+            final content = CustomScrollView(
+              key: const PageStorageKey('recording-content'),
+              slivers: [
+                if (!wide) SliverToBoxAdapter(child: _buildGpsStatus(context)),
+                SliverLayoutBuilder(builder: (context, constraints) {
+                  final available = constraints.viewportMainAxisExtent -
+                      constraints.precedingScrollExtent;
+                  return SliverToBoxAdapter(
+                      child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      _RecordingHeader(
-                          activityName: activityName,
-                          hasStarted: _hasStarted,
-                          paused: _isPaused,
-                          onClose: _confirmFinishActivity),
-                      RepaintBoundary(
-                        child: SizedBox(
-                          height: mapHeight,
-                          child: RouteMapWidget(
-                            routePoints: widget.route?.coordinates ?? const [],
-                            trackedPoints: _trackedLatLngs,
-                            currentLocation: _hasStarted
-                                ? _navigationFix?.toLatLng()
-                                : _currentPosition,
-                            interactive: true,
-                            initialZoom: 15.5,
-                            navigating: _hasStarted,
-                            navigationHeading: _heading.heading,
-                            navigationAccuracy: _navigationFix?.accuracy,
-                            progress: _progress,
-                          ),
-                        ),
-                      ),
-                      Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.md),
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _buildGpsStatus(context),
-                                const SizedBox(height: AppSpacing.lg),
-                                ValueListenableBuilder(
-                                    valueListenable: _metricTick,
-                                    builder: (context, _, __) =>
-                                        _buildMetrics(context, units)),
-                              ])),
+                      Visibility(
+                          visible: !_showStats,
+                          maintainState: true,
+                          child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.xs),
+                              child: RepaintBoundary(
+                                  child: SizedBox(
+                                height: available.clamp(
+                                    wide ? 160.0 : 240.0, double.infinity),
+                                child: _buildWorkoutMap(),
+                              )))),
+                      if (_showStats)
+                        ValueListenableBuilder(
+                            valueListenable: _metricTick,
+                            builder: (context, _, __) =>
+                                _buildMetrics(context, units)),
                     ],
-                  ),
-                );
-              },
-            ),
-          ),
+                  ));
+                }),
+              ],
+            );
+            if (wide) {
+              return Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                        child: CustomScrollView(primary: false, slivers: [
+                      SliverToBoxAdapter(child: header),
+                      PinnedHeaderSliver(child: selector),
+                      SliverToBoxAdapter(child: _buildGpsStatus(context)),
+                    ])),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(child: content),
+                  ]);
+            }
+            return Column(
+                children: [header, selector, Expanded(child: content)]);
+          })),
         ),
         bottomNavigationBar: _isFinished
             ? null
-            : _hasStarted
-                ? ValueListenableBuilder(
-                    valueListenable: _metricTick,
-                    builder: (context, _, __) => _buildNavigationHud(units),
-                  )
-                : SafeArea(
-                    top: false,
-                    child: _RecordingWidth(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Divider(height: 1, color: scheme.outlineVariant),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                                vertical: AppSpacing.sm),
-                            child: _RecordingControls(
-                              first: _recordingButton(
-                                context,
-                                label: !_hasStarted
-                                    ? 'Start'
-                                    : _isPaused
-                                        ? 'Resume'
-                                        : 'Pause',
-                                icon: !_hasStarted || _isPaused
-                                    ? Icons.play_arrow_rounded
-                                    : Icons.pause_circle_outline,
-                                onPressed: _hasStarted
-                                    ? _togglePause
-                                    : _startRecording,
-                              ),
-                              second: _recordingButton(
-                                context,
-                                label: 'Finish & review',
-                                icon: Icons.stop_outlined,
-                                onPressed:
-                                    _hasStarted ? _confirmFinishActivity : null,
-                                primary: true,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+            : NavigationBottomHud(
+                hasStarted: _hasStarted,
+                paused: _isPaused,
+                onToggle: _hasStarted ? _togglePause : _startRecording,
+                onFinish: _hasStarted ? _confirmFinishActivity : null,
+              ),
       ),
     );
   }
 
-  Widget _buildNavigationHud(UnitPreferences units) {
-    final now = DateTime.now();
-    final route = widget.route;
-    final remaining = _progress?.remainingMeters;
-    final liveSpeed = _eta.recentSpeed(now);
-    final estimate = remaining == null
-        ? null
-        : _eta.estimate(
-            now: now,
-            remainingMeters: remaining,
-            activity: widget.activity,
-            plannedSpeed: route == null || route.durationSeconds <= 0
-                ? 0
-                : route.distanceKm * 1000 / route.durationSeconds,
-          );
-    return NavigationBottomHud(
-      units: units,
-      remainingKm: remaining == null ? null : remaining / 1000,
-      remainingTime: estimate,
-      eta: estimate == null || _isPaused ? null : now.add(estimate),
-      elapsed: _formatSeconds(_totalElapsedSeconds),
-      traveledKm: _traveledDistanceKm,
-      pace: liveSpeed == null
-          ? _formattedPaceOrSpeed
-          : _isCycling
-              ? units.formatSpeed(liveSpeed * 3.6)
-              : units.formatPace(1000 / liveSpeed / 60),
-      paused: _isPaused,
-      onPause: _togglePause,
-      onFinish: _confirmFinishActivity,
-    );
-  }
+  Widget _buildViewSelector(BuildContext context) => ColoredBox(
+      color: Theme.of(context).colorScheme.surface,
+      child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+          child: SegmentedButton<bool>(
+            expandedInsets: EdgeInsets.zero,
+            style: SegmentedButton.styleFrom(minimumSize: const Size(48, 48)),
+            segments: const [
+              ButtonSegment(
+                  value: false,
+                  icon: Icon(Icons.map_outlined),
+                  label: Text('Map')),
+              ButtonSegment(
+                  value: true,
+                  icon: Icon(Icons.bar_chart),
+                  label: Text('Stats')),
+            ],
+            selected: {_showStats},
+            onSelectionChanged: (values) => _selectStats(values.single),
+          )));
+
+  Widget _buildWorkoutMap() => RouteMapWidget(
+        key: _mapKey,
+        routePoints:
+            _isFreeRecording ? const [] : widget.route?.coordinates ?? const [],
+        trackedPoints: _trackedLatLngs,
+        currentLocation:
+            _hasStarted ? _navigationFix?.toLatLng() : _currentPosition,
+        interactive: true,
+        initialZoom: 15.5,
+        navigating: _hasStarted,
+        navigationHeading: _heading.heading,
+        navigationAccuracy: _navigationFix?.accuracy,
+        progress: _progress,
+      );
 
   Widget _buildGpsStatus(BuildContext context) {
     if (!_hasStarted) {
@@ -227,84 +195,87 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
     final paceAvailable = (_isCycling ? _speedKmh : _paceSecondsPerKm) > 0;
     final paceLabel = _isCycling ? 'Avg. speed' : 'Avg. pace';
     final elapsed = _formatSeconds(_totalElapsedSeconds);
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      _RecordingPair(
-          minColumnWidth: time.length > 5 || distance.length > 5 ? 196 : 130,
-          first: _RecordingMetric(
-              label: 'Distance',
-              semanticLabel: 'Recorded distance',
+    final target = widget.route?.targetDistanceKm;
+    final hasTarget = target != null && target.isFinite && target > 0;
+    final remaining = _progress?.remainingMeters;
+    final route = widget.route;
+    final now = DateTime.now();
+    final estimate = remaining == null || route == null || _isPaused
+        ? null
+        : _eta.estimate(
+            now: now,
+            remainingMeters: remaining,
+            activity: widget.activity,
+            plannedSpeed: route.durationSeconds > 0
+                ? route.distanceKm * 1000 / route.durationSeconds
+                : 0);
+    return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxl),
+        child:
+            Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _RecordingMetric(
+              label: 'Recorded distance',
               value: distance,
               unit: units.distanceUnit,
-              style: type.displayMedium),
-          second: _RecordingMetric(
-              label: 'Active time', value: time, style: type.headlineLarge)),
-      if (_totalElapsedSeconds != _activeSeconds)
-        Text('Elapsed $elapsed', style: type.bodySmall),
-      const SizedBox(height: AppSpacing.lg),
-      Divider(height: 1, color: scheme.outlineVariant),
-      const SizedBox(height: AppSpacing.lg),
-      _RecordingPair(
-          minColumnWidth: 130,
-          first: _RecordingMetric(
-              label: paceLabel,
-              value: paceAvailable ? _formattedPaceOrSpeed : null,
-              style: type.titleLarge),
-          second: _RecordingMetric(
-              label: 'Est. gross calories',
-              value: calories?.toStringAsFixed(0),
-              unit: calories == null ? null : 'kcal',
-              style: type.titleMedium)),
-      const SizedBox(height: AppSpacing.lg),
-      Divider(
-        height: 1,
-        thickness: 1,
-        color:
-            KaripaGreenAccent.decorativeEdge(scheme.surface, scheme.brightness),
-      ),
-      _RecordingDisclosure(
-          key: const PageStorageKey('about-recording'),
-          title: 'Activity details',
-          details: 'Elapsed time: $elapsed (includes pauses).\n\n'
-              '$about\n\n'
-              '${paceAvailable ? '' : "$paceLabel needs at least 50 m of recorded distance and 5 seconds of active time.\n\n"}'
-              'Estimated gross calories use activity intensity (MET), weight and active time. MET category examples are provisional and await adviser review.'
-              '${calories == null && calorieDetail != null ? ' $calorieDetail' : ''}\n\n'
-              'Leaving Karipa pauses recording. Resume manually when the app is open. Background tracking and offline synchronization are not supported.'),
-    ]);
-  }
-
-  Widget _recordingButton(
-    BuildContext context, {
-    required String label,
-    required IconData icon,
-    required VoidCallback? onPressed,
-    bool primary = false,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    return FilledButton(
-      onPressed: onPressed,
-      style: FilledButton.styleFrom(
-        textStyle: Theme.of(context)
-            .textTheme
-            .labelLarge
-            ?.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
-        minimumSize: const Size(0, AppSizes.buttonHeight),
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm, vertical: AppSpacing.md),
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadii.control)),
-        side: BorderSide.none,
-        backgroundColor: primary ? scheme.primary : scheme.surfaceContainer,
-        foregroundColor: primary ? scheme.onPrimary : scheme.primary,
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 18),
-          const SizedBox(width: AppSpacing.xs),
-          Flexible(child: Text(label, textAlign: TextAlign.center)),
-        ],
-      ),
-    );
+              style: type.displayLarge?.copyWith(fontSize: 64)),
+          const SizedBox(height: AppSpacing.xl),
+          Divider(height: 1, color: scheme.outlineVariant),
+          const SizedBox(height: AppSpacing.lg),
+          _RecordingPair(
+            minColumnWidth: 200,
+            first: _RecordingMetric(
+                label: 'Active time', value: time, style: type.headlineLarge),
+            second: _isFreeRecording
+                ? null
+                : _RecordingMetric(
+                    label: 'Target distance',
+                    value: hasTarget
+                        ? units.distanceFromKm(target).toStringAsFixed(2)
+                        : null,
+                    unit: hasTarget ? units.distanceUnit : null,
+                    style: type.titleLarge),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          Divider(
+              height: 1,
+              color: KaripaGreenAccent.decorativeEdge(
+                  scheme.surface, scheme.brightness)),
+          _RecordingDisclosure(
+              key: const PageStorageKey('about-recording'),
+              title: 'Activity details',
+              metrics: [
+                if (remaining != null)
+                  _RecordingMetric(
+                      label: 'Remaining route distance',
+                      value: units.formatDistance(remaining / 1000),
+                      style: type.titleMedium),
+                if (remaining != null)
+                  _RecordingMetric(
+                      label: 'Estimated arrival',
+                      value: estimate == null
+                          ? null
+                          : TimeOfDay.fromDateTime(now.add(estimate))
+                              .format(context),
+                      style: type.titleMedium),
+                _RecordingMetric(
+                    label: 'Elapsed time',
+                    value: elapsed,
+                    style: type.titleMedium),
+                _RecordingMetric(
+                    label: paceLabel,
+                    value: paceAvailable ? _formattedPaceOrSpeed : null,
+                    style: type.titleMedium),
+                _RecordingMetric(
+                    label: 'Est. gross calories',
+                    value: calories?.toStringAsFixed(0),
+                    unit: calories == null ? null : 'kcal',
+                    style: type.titleMedium),
+              ],
+              details: 'Elapsed time includes pauses. $about\n\n'
+                  '${paceAvailable ? '' : "$paceLabel needs at least 50 m of recorded distance and 5 seconds of active time.\n\n"}'
+                  'Estimated gross calories use activity intensity (MET), weight and active time. MET category examples are provisional and await adviser review.'
+                  '${calories == null && calorieDetail != null ? ' $calorieDetail' : ''}\n\n'
+                  'Leaving Karipa pauses recording. Resume manually when the app is open. Background tracking and offline synchronization are not supported.'),
+        ]));
   }
 }

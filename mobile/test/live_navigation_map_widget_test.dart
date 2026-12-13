@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:karipa/services/route_progress_tracker.dart';
-import 'package:karipa/services/unit_preferences.dart';
 import 'package:karipa/theme/app_theme.dart';
 import 'package:karipa/theme/map_polyline_style.dart';
 import 'package:karipa/widgets/map/live_navigation_map.dart';
@@ -13,7 +12,6 @@ import 'package:karipa/widgets/map/navigation_puck_marker.dart';
 import 'package:karipa/widgets/map/route_map_attribution.dart';
 import 'package:karipa/widgets/map/upcoming_turn_arrow_marker.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 const initial = LatLng(14.6, 120.98);
 const route = [
@@ -92,35 +90,21 @@ void main() {
     location.dispose();
   });
 
-  testWidgets('HUD shows remaining time, imperial distance, ETA and actions',
-      (tester) async {
-    SharedPreferences.setMockInitialValues({'unitSystem': 'imperial'});
-    final units = UnitPreferences();
-    await units.initialized;
+  testWidgets('HUD dispatches recording actions', (tester) async {
     var paused = false;
     var finished = false;
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
           bottomNavigationBar: NavigationBottomHud(
-        units: units,
-        remainingKm: 3.4,
-        remainingTime: const Duration(minutes: 24),
-        eta: DateTime(2026, 12, 11, 16, 38),
-        elapsed: '06:04',
-        traveledKm: 1,
-        pace: '10:00 /mi',
+        hasStarted: true,
         paused: false,
-        onPause: () => paused = true,
+        onToggle: () => paused = true,
         onFinish: () => finished = true,
       )),
     ));
-    expect(find.text('24 min'), findsOneWidget);
-    expect(find.text('2.1 mi remaining'), findsOneWidget);
-    expect(find.textContaining(RegExp(r'ETA 4:38\s+PM')), findsOneWidget);
     await tester.tap(find.text('Pause'));
     await tester.tap(find.text('Finish & review'));
     expect(paused && finished, isTrue);
-    units.dispose();
   });
 
   testWidgets('live map reserves space for controls and attribution at 200%',

@@ -38,6 +38,11 @@ class ActiveTrackingScreen extends StatefulWidget {
 
 class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     with WidgetsBindingObserver {
+  bool _showStats = false;
+  final _mapKey = GlobalKey();
+
+  void _selectStats(bool selected) => setState(() => _showStats = selected);
+
   // Activity state
   bool _isPaused = false;
   bool _isFinished = false;

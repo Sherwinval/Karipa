@@ -6,7 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_map/flutter_map.dart' show BuiltInMapCachingProvider;
+import 'package:flutter_map/flutter_map.dart'
+    show BuiltInMapCachingProvider, FlutterMap;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -24,7 +25,7 @@ const _location = MethodChannel('flutter.baseflow.com/geolocator');
 const _locationUpdates =
     EventChannel('flutter.baseflow.com/geolocator_updates');
 final _testTile = base64Decode(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aEOQAAAAASUVORK5CYII=');
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4AQEFAPr/AAAAAAAABQABZHiVOAAAAABJRU5ErkJggg==');
 
 void main() {
   testWidgets(
@@ -38,8 +39,8 @@ void main() {
       expect(context.streamStarts, 0);
       expect(
           tester
-              .widget<FilledButton>(
-                  find.widgetWithText(FilledButton, 'Finish & review'))
+              .widget<OutlinedButton>(
+                  find.widgetWithText(OutlinedButton, 'Finish & review'))
               .onPressed,
           isNull);
       final state = tester.state(find.byType(ActiveTrackingScreen))
@@ -47,12 +48,14 @@ void main() {
       state.didChangeAppLifecycleState(AppLifecycleState.paused);
       await tester.pump(const Duration(seconds: 3));
       expect(find.text('Ready'), findsOneWidget);
+      await _tapVisible(tester, find.text('Stats'));
       expect(find.text('00:00', findRichText: true), findsOneWidget);
       expect(context.permissionChecks, 0);
 
+      await _tapVisible(tester, find.text('Map'));
       await _tapVisible(tester, find.text('Start'));
       expect(find.byType(LiveNavigationMap), findsOneWidget);
-      expect(find.text('Elapsed time'), findsOneWidget);
+      expect(find.text('Recorded distance'), findsNothing);
       expect(find.text('Pause'), findsOneWidget);
       expect(context.streamStarts, 1);
       expect(context.permissionChecks, greaterThan(0));
@@ -69,19 +72,82 @@ void main() {
         run: (context) async {
       expect(find.text('Start'), findsNothing);
       expect(find.byType(LiveNavigationMap), findsOneWidget);
-      expect(find.text('Remaining time'), findsOneWidget);
+      expect(tester.getSemantics(find.text('Map')).flagsCollection.isSelected,
+          ui.Tristate.isTrue);
+      await _tapVisible(tester, find.byTooltip('Route overview'));
+      final camera =
+          tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+      final zoom = camera.camera.zoom;
+      final center = camera.camera.center;
       expect(
           tester
               .widget<RouteMapWidget>(find.byType(RouteMapWidget))
               .routePoints,
-          hasLength(2));
+          hasLength(3));
+      await _tapVisible(tester, find.text('Stats'));
+      expect(find.byType(FlutterMap), findsNothing);
+      expect(find.bySemanticsLabel('Follow route'), findsNothing);
+      expect(tester.getSemantics(find.text('Stats')).flagsCollection.isSelected,
+          ui.Tristate.isTrue);
+      expect(find.bySemanticsLabel('Target distance, 5.00 km'), findsOneWidget);
       expect(
           find.bySemanticsLabel('Recorded distance, 0.00 km'), findsOneWidget);
       await _tapVisible(tester, find.text('Activity details'));
       expect(find.textContaining('Navigation progress is estimated from GPS'),
           findsOneWidget);
-      expect(find.text('Pause'), findsOneWidget);
+      await _tapVisible(tester, find.text('Pause'));
+      await _tapVisible(tester, find.text('Map'));
+      expect(tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController,
+          same(camera));
+      expect(camera.camera.zoom, zoom);
+      expect(camera.camera.center, center);
+      expect(find.byTooltip('Follow route'), findsOneWidget);
+      expect(find.text('Resume'), findsOneWidget);
       expect(context.streamStarts, 1);
+    });
+  });
+
+  for (final activity in ['walking', 'jogging', 'running', 'cycling']) {
+    for (final imperial in [false, true]) {
+      testWidgets('$activity keeps recording in Stats, imperial $imperial',
+          (tester) async {
+        await _withRecording(tester,
+            activity: activity,
+            imperial: imperial,
+            recordingMode: 'plan_route', run: (fixture) async {
+          fixture.fix(latitude: 14.5995, accuracy: 5, secondsAgo: 8);
+          await tester.pump();
+          await _tapVisible(tester, find.text('Stats'));
+          fixture.fix(latitude: 14.6000, accuracy: 5, secondsAgo: 1);
+          await tester.pumpAndSettle();
+          expect(
+              find.bySemanticsLabel(imperial
+                  ? 'Recorded distance, 0.03 mi'
+                  : 'Recorded distance, 0.06 km'),
+              findsOneWidget);
+          expect(
+              find.bySemanticsLabel(imperial
+                  ? 'Target distance, 3.11 mi'
+                  : 'Target distance, 5.00 km'),
+              findsOneWidget);
+          await _tapVisible(tester, find.text('Map'));
+          expect(
+              tester
+                  .widget<RouteMapWidget>(find.byType(RouteMapWidget))
+                  .trackedPoints,
+              hasLength(2));
+          expect(fixture.streamStarts, 1);
+        });
+      });
+    }
+  }
+  testWidgets('GPS failure survives a view switch', (tester) async {
+    await _withRecording(tester, gpsEnabled: false, run: (fixture) async {
+      expect(find.text('GPS needs attention'), findsOneWidget);
+      await _tapVisible(tester, find.text('Stats'));
+      expect(find.text('GPS needs attention'), findsOneWidget);
+      expect(find.text('Target distance'), findsNothing);
+      expect(fixture.streamStarts, 0);
     });
   });
 
@@ -117,39 +183,51 @@ void main() {
         scale: scale,
         activity: activity,
         run: (context) async {
+          final warning =
+              find.text('Waiting for accurate GPS', skipOffstage: false);
+          await Scrollable.ensureVisible(tester.element(warning),
+              alignment: 0.5);
+          await tester.pumpAndSettle();
           expect(find.text('Waiting for accurate GPS'), findsOneWidget);
-          expect(find.text(activity == 'cycling' ? 'Avg. speed' : 'Avg. pace'),
-              findsOneWidget);
-          expect(find.text('Est. gross calories'), findsOneWidget);
-          expect(find.bySemanticsLabel('Est. gross calories, unavailable'),
-              findsOneWidget);
-          final map = find.byType(RouteMapWidget);
-          expect(tester.getSize(map).height, inInclusiveRange(140.0, 420.0));
-          if (height == 320) {
-            final mapTop = tester.getTopLeft(map).dy;
-            final viewport = tester
-                .getRect(find.byKey(const PageStorageKey('recording-content')));
-            await tester.dragFrom(Offset(viewport.left + 4, viewport.center.dy),
-                const Offset(0, -64));
-            await tester.pumpAndSettle();
-            expect(tester.getTopLeft(map).dy, lessThan(mapTop));
-          }
-          await tester.ensureVisible(find.byTooltip('Close recording'));
-          final finish = find.widgetWithText(FilledButton, 'Finish & review');
+          final map = find.byType(RouteMapWidget, skipOffstage: false);
+          expect(tester.getSize(map).height,
+              greaterThanOrEqualTo(height == 320 ? 160 : 240));
+          final switchBounds =
+              tester.getRect(find.byType(SegmentedButton<bool>));
+          expect(switchBounds.height, greaterThanOrEqualTo(48));
+          await tester.ensureVisible(
+              find.byTooltip('Close recording', skipOffstage: false));
+          await tester.pumpAndSettle();
+          final finish = find.widgetWithText(OutlinedButton, 'Finish & review');
           final initialFinishRect = tester.getRect(finish);
           final pauseRect =
               tester.getRect(find.widgetWithText(FilledButton, 'Pause'));
-          expect(initialFinishRect.height, pauseRect.height);
+          expect(pauseRect.height, greaterThanOrEqualTo(48));
           expect(initialFinishRect.width, pauseRect.width);
           expect(initialFinishRect.bottom, lessThan(height - 24));
           expect(initialFinishRect.height, greaterThanOrEqualTo(48));
           expect(
               find.byTooltip('Close recording').hitTestable(), findsOneWidget);
 
-          await _tapVisible(tester, find.text('Waiting for accurate GPS'));
+          await _tapVisible(tester, warning);
           expect(
               find.textContaining('Only accepted GPS fixes'), findsOneWidget);
+          await _tapVisible(tester, find.text('Waiting for accurate GPS'));
+          await _tapVisible(tester, find.text('Stats'));
+          expect(find.text('Map').hitTestable(), findsOneWidget);
+          expect(find.text('Waiting for accurate GPS'), findsOneWidget);
+          expect(find.text('Target distance'), findsNothing);
+          await tester.scrollUntilVisible(find.text('Activity details'), 100,
+              scrollable: find
+                  .descendant(
+                      of: find.byKey(const PageStorageKey('recording-content')),
+                      matching: find.byType(Scrollable))
+                  .first);
           await _tapVisible(tester, find.text('Activity details'));
+          expect(find.text(activity == 'cycling' ? 'Avg. speed' : 'Avg. pace'),
+              findsOneWidget);
+          expect(find.bySemanticsLabel('Est. gross calories, unavailable'),
+              findsOneWidget);
           expect(
               find.textContaining('offline synchronization'), findsOneWidget);
           expect(tester.getRect(finish), initialFinishRect);
@@ -176,6 +254,7 @@ void main() {
       expect(tester.widget<RouteMapWidget>(map).trackedPoints, isEmpty);
       context.fix(latitude: 14.5995, accuracy: 5, secondsAgo: 2);
       await tester.pump();
+      await tester.pumpAndSettle();
       expect(find.byType(NavigationPuckMarker), findsOneWidget);
       context.fix(latitude: 14.5996, accuracy: 5, secondsAgo: 1);
       await tester.pump();
@@ -242,6 +321,8 @@ void main() {
   testWidgets('accepted movement can show pace and a gross calorie estimate',
       (tester) async {
     await _withRecording(tester, hasProfileWeight: true, run: (context) async {
+      await _tapVisible(tester, find.text('Stats'));
+      await _tapVisible(tester, find.text('Activity details'));
       expect(find.bySemanticsLabel('Est. gross calories, unavailable'),
           findsOneWidget);
       // The recorder's Stopwatch measures wall time independently of frame time.
@@ -264,21 +345,33 @@ void main() {
     for (final brightness in Brightness.values) {
       testWidgets('renders recording preview in ${brightness.name}',
           (tester) async {
-        await _withRecording(tester, brightness: brightness,
-            run: (context) async {
-          context.fix(latitude: 14.5995, accuracy: 60, secondsAgo: 1);
+        await _withRecording(tester,
+            brightness: brightness,
+            recordingMode: 'plan_route', run: (context) async {
+          context.fix(latitude: 14.5995, accuracy: 5, secondsAgo: 8);
+          await tester.pump();
+          context.fix(latitude: 14.6000, accuracy: 5, secondsAgo: 1);
           await tester.pumpAndSettle();
-          await tester.runAsync(() async {
-            final boundary = context.boundary.currentContext!.findRenderObject()
-                as RenderRepaintBoundary;
-            final image = await boundary.toImage();
-            final data = await image.toByteData(format: ui.ImageByteFormat.png);
-            final directory = Directory('build/recording-review')
-              ..createSync(recursive: true);
-            File('${directory.path}/recording-${brightness.name}.png')
-                .writeAsBytesSync(data!.buffer.asUint8List());
-            image.dispose();
-          });
+          for (var frame = 0; frame < 5; frame++) {
+            await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 150)));
+            await tester.pumpAndSettle();
+          }
+          for (final mode in ['Map', 'Stats']) {
+            if (mode == 'Stats') await _tapVisible(tester, find.text(mode));
+            await tester.runAsync(() async {
+              final boundary = context.boundary.currentContext!
+                  .findRenderObject() as RenderRepaintBoundary;
+              final image = await boundary.toImage();
+              final data =
+                  await image.toByteData(format: ui.ImageByteFormat.png);
+              final directory = Directory('build/recording-review')
+                ..createSync(recursive: true);
+              File('${directory.path}/recording-${mode.toLowerCase()}-${brightness.name}.png')
+                  .writeAsBytesSync(data!.buffer.asUint8List());
+              image.dispose();
+            });
+          }
         });
       });
     }
@@ -334,7 +427,7 @@ class _RecordingFixture {
       required int secondsAgo}) {
     _positions.success({
       'latitude': latitude,
-      'longitude': 120.9842,
+      'longitude': 120.9802,
       'accuracy': accuracy,
       'timestamp': DateTime.now()
           .subtract(Duration(seconds: secondsAgo))
@@ -352,6 +445,8 @@ Future<void> _withRecording(
   Brightness brightness = Brightness.light,
   bool hasProfileWeight = false,
   bool autoStart = true,
+  bool imperial = false,
+  bool gpsEnabled = true,
   String recordingMode = 'free_recording',
   required Future<void> Function(_RecordingFixture) run,
 }) async {
@@ -360,7 +455,7 @@ Future<void> _withRecording(
   messenger.setMockMethodCallHandler(_location, (call) async {
     fixture.permissionChecks++;
     return switch (call.method) {
-      'isLocationServiceEnabled' => true,
+      'isLocationServiceEnabled' => gpsEnabled,
       'checkPermission' => 2,
       _ => null,
     };
@@ -380,6 +475,7 @@ Future<void> _withRecording(
   addTearDown(tester.view.resetPadding);
   addTearDown(() => messenger.setMockMethodCallHandler(_location, null));
   SharedPreferences.setMockInitialValues({
+    if (imperial) 'unitSystem': 'imperial',
     if (hasProfileWeight) 'token': 'widget-test-token',
   });
 
@@ -400,11 +496,13 @@ Future<void> _withRecording(
           home: ActiveTrackingScreen(
               route: recordingMode == 'plan_route'
                   ? PathRoute.fromJson({
-                      'distanceKm': 4.0,
+                      'targetDistanceKm': 5.0,
+                      'distanceKm': 4.29,
                       'geometry': {
                         'coordinates': [
-                          [120.984, 14.599],
-                          [120.984, 14.600]
+                          [120.980, 14.599],
+                          [120.980, 14.603],
+                          [120.982, 14.603]
                         ]
                       }
                     })
@@ -432,11 +530,23 @@ Future<void> _withRecording(
     }
   },
       () => MockClient((request) async {
+            if (request.url.path.endsWith('/api/tunnel')) {
+              return http.Response(
+                  '{"success":true,"url":"https://fixture.trycloudflare.com"}',
+                  200);
+            }
             if (request.url.path.endsWith('/auth/profile')) {
               return http.Response(
                   '{"success":true,"profile":{"weightKg":65}}', 200);
             }
-            return http.Response.bytes(_testTile, 200,
+            final tile = File(
+                'build/route-preview-tile-${request.url.pathSegments.join('-')}');
+            return http.Response.bytes(
+                const bool.fromEnvironment('RECORDING_CAPTURE') &&
+                        tile.existsSync()
+                    ? tile.readAsBytesSync()
+                    : _testTile,
+                200,
                 headers: {'content-type': 'image/png'});
           }));
 }
