@@ -18,6 +18,7 @@ import 'package:karipa/services/unit_preferences.dart';
 import 'package:karipa/theme/app_theme.dart';
 import 'package:karipa/widgets/map/live_navigation_map.dart';
 import 'package:karipa/widgets/map/navigation_puck_marker.dart';
+import 'package:karipa/widgets/map/route_map_attribution.dart';
 import 'package:karipa/widgets/route_map_widget.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -56,7 +57,8 @@ void main() {
       await _tapVisible(tester, find.text('Map'));
       await _tapVisible(tester, find.text('Start'));
       expect(find.byType(LiveNavigationMap), findsOneWidget);
-      expect(find.text('Recorded distance'), findsNothing);
+      expect(find.text('Recorded distance'), findsOneWidget);
+      expect(find.text('Target distance'), findsNothing);
       expect(find.text('Pause'), findsOneWidget);
       expect(context.streamStarts, 1);
       expect(context.permissionChecks, greaterThan(0));
@@ -75,6 +77,16 @@ void main() {
       expect(find.byType(LiveNavigationMap), findsOneWidget);
       expect(tester.getSemantics(find.text('Map')).flagsCollection.isSelected,
           ui.Tristate.isTrue);
+      for (final label in [
+        'Active time',
+        'Recorded distance',
+        'Target distance',
+        'Avg. pace'
+      ]) {
+        expect(find.text(label).hitTestable(), findsOneWidget);
+      }
+      expect(tester.getSize(find.byType(RouteMapWidget)).height,
+          greaterThanOrEqualTo(160));
       await _tapVisible(tester, find.byTooltip('Route overview'));
       final camera =
           tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
@@ -105,6 +117,137 @@ void main() {
       expect(find.byTooltip('Follow route'), findsOneWidget);
       expect(find.text('Resume'), findsOneWidget);
       expect(context.streamStarts, 1);
+    });
+  });
+
+  testWidgets('rotating in Stats preserves the paused map and its camera',
+      (tester) async {
+    await _withRecording(tester, recordingMode: 'plan_route',
+        run: (fixture) async {
+      await _tapVisible(tester, find.byTooltip('Route overview'));
+      final camera =
+          tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController!;
+      final center = camera.camera.center;
+      final zoom = camera.camera.zoom;
+      await _tapVisible(tester, find.text('Pause'));
+      await _tapVisible(tester, find.text('Stats'));
+      tester.view.physicalSize = const Size(640, 320);
+      await tester.pumpAndSettle();
+      await _tapVisible(tester, find.text('Map'));
+      expect(find.text('Resume').hitTestable(), findsOneWidget);
+      expect(tester.widget<FlutterMap>(find.byType(FlutterMap)).mapController,
+          same(camera));
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      expect(camera.camera.center, center);
+      expect(camera.camera.zoom, zoom);
+      expect(fixture.streamStarts, 1);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  for (final (width, height) in [(390.0, 844.0), (320.0, 640.0)]) {
+    testWidgets('Map and Stats fit their primary readings at $width',
+        (tester) async {
+      await _withRecording(tester,
+          width: width,
+          height: height,
+          targetDistanceKm: 100,
+          recordingMode: 'plan_route', run: (fixture) async {
+        fixture.fix(latitude: 14.5995, accuracy: 5, secondsAgo: 1);
+        await tester.pumpAndSettle();
+        final panel = find.byKey(const ValueKey('tracking-map-metrics'));
+        final pause = find.widgetWithText(FilledButton, 'Pause');
+        final panelBounds = tester.getRect(panel);
+        final gap = tester.getRect(pause).top - panelBounds.bottom;
+        expect(gap, inInclusiveRange(8, 12));
+        final attribution = find.byType(RouteMapAttribution);
+        if (const bool.fromEnvironment('RECORDING_CAPTURE')) {
+          if (width == 390) {
+            expect(tester.getSize(find.byType(RouteMapWidget)).height,
+                greaterThan(300));
+          }
+        } else {
+          // The test font advances every glyph by a full em.
+          await tester.ensureVisible(attribution);
+          await tester.pumpAndSettle();
+        }
+        expect(tester.getRect(attribution).bottom, lessThan(panelBounds.top));
+        for (final label in [
+          'Active time',
+          'Recorded distance',
+          'Target distance',
+          'Avg. pace'
+        ]) {
+          expect(find.text(label).hitTestable(), findsOneWidget);
+        }
+
+        await _tapVisible(tester, find.text('Stats'));
+        final group = find.byKey(const ValueKey('tracking-stats-readings'));
+        final viewport = find.byKey(const PageStorageKey('recording-content'));
+        final groupBounds = tester.getRect(group);
+        expect(groupBounds.center.dy,
+            closeTo(tester.getRect(viewport).center.dy, 44));
+        final timer = find.descendant(
+          of: group,
+          matching: find.byWidgetPredicate((widget) =>
+              widget is Text &&
+              RegExp(r'^\d+:\d{2}(?::\d{2})?$')
+                  .hasMatch(widget.textSpan?.toPlainText() ?? '')),
+        );
+        expect(
+            tester.widget<Text>(timer).style!.fontSize, width == 320 ? 56 : 64);
+        expect(tester.getRect(timer).center.dx, closeTo(width / 2, 0.5));
+        expect(tester.getRect(timer).bottom,
+            lessThan(tester.getRect(find.text('Active time')).top));
+        final distance = find.text('0.00 km', findRichText: true);
+        expect(tester.widget<RichText>(distance).text.style!.fontSize, 52);
+        expect(tester.getRect(distance).center.dx, closeTo(width / 2, 0.5));
+        final target = find.text('100.00 km', findRichText: true);
+        expect(tester.widget<RichText>(target).text.style!.fontSize, 36);
+        expect(tester.getRect(find.text('Avg. pace')).center.dx,
+            lessThan(tester.getRect(find.text('Target distance')).center.dx));
+        expect(find.text('Avg. pace').hitTestable(), findsOneWidget);
+        expect(find.text('Target distance').hitTestable(), findsOneWidget);
+
+        await _tapVisible(tester, pause);
+        expect(find.text('Resume').hitTestable(), findsOneWidget);
+        await _tapVisible(tester, find.text('Resume'));
+        expect(pause.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    });
+  }
+
+  testWidgets('paused Stats scrolls to stacked readings at 200% text',
+      (tester) async {
+    await _withRecording(tester,
+        width: 320,
+        height: 560,
+        scale: 2,
+        targetDistanceKm: 100,
+        recordingMode: 'plan_route', run: (fixture) async {
+      await _tapVisible(tester, find.text('Pause'));
+      await _tapVisible(tester, find.text('Stats'));
+      final viewport = find.byKey(const PageStorageKey('recording-content'));
+      final pace = find.text('Avg. pace');
+      final target = find.text('Target distance');
+      expect(tester.getRect(pace).bottom, lessThan(tester.getRect(target).top));
+      expect(tester.getRect(pace).center.dx,
+          closeTo(tester.getRect(target).center.dx, 0.5));
+      final scrollable = find
+          .descendant(of: viewport, matching: find.byType(Scrollable))
+          .first;
+      await tester.scrollUntilVisible(pace, 120, scrollable: scrollable);
+      await tester.pumpAndSettle();
+      expect(pace.hitTestable(), findsOneWidget);
+      await tester.scrollUntilVisible(target, 120, scrollable: scrollable);
+      await tester.pumpAndSettle();
+      expect(target.hitTestable(), findsOneWidget);
+      expect(
+          find.bySemanticsLabel('Target distance, 100.00 km'), findsOneWidget);
+      expect(find.text('Resume').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 
@@ -192,7 +335,7 @@ void main() {
           expect(find.text('Waiting for accurate GPS'), findsOneWidget);
           final map = find.byType(RouteMapWidget, skipOffstage: false);
           expect(tester.getSize(map).height,
-              greaterThanOrEqualTo(height == 320 ? 160 : 240));
+              greaterThanOrEqualTo(height == 320 || scale <= 1.3 ? 160 : 240));
           final switchBounds =
               tester.getRect(find.byType(SegmentedButton<bool>));
           expect(switchBounds.height, greaterThanOrEqualTo(48));
@@ -343,10 +486,17 @@ void main() {
   });
 
   if (const bool.fromEnvironment('RECORDING_CAPTURE')) {
-    for (final brightness in Brightness.values) {
-      testWidgets('renders recording preview in ${brightness.name}',
-          (tester) async {
+    for (final (width, height, scale, brightness, suffix) in [
+      (390.0, 844.0, 1.0, Brightness.light, 'light'),
+      (390.0, 844.0, 1.0, Brightness.dark, 'dark'),
+      (320.0, 640.0, 1.0, Brightness.light, 'narrow'),
+      (320.0, 560.0, 2.0, Brightness.dark, 'large-text-paused'),
+    ]) {
+      testWidgets('renders recording preview at $suffix', (tester) async {
         await _withRecording(tester,
+            width: width,
+            height: height,
+            scale: scale,
             brightness: brightness,
             recordingMode: 'plan_route', run: (context) async {
           context.fix(latitude: 14.5995, accuracy: 5, secondsAgo: 8);
@@ -358,6 +508,7 @@ void main() {
                 () => Future<void>.delayed(const Duration(milliseconds: 150)));
             await tester.pumpAndSettle();
           }
+          if (scale > 1) await _tapVisible(tester, find.text('Pause'));
           for (final mode in ['Map', 'Stats']) {
             if (mode == 'Stats') await _tapVisible(tester, find.text(mode));
             await tester.runAsync(() async {
@@ -368,7 +519,7 @@ void main() {
                   await image.toByteData(format: ui.ImageByteFormat.png);
               final directory = Directory('build/recording-review')
                 ..createSync(recursive: true);
-              File('${directory.path}/recording-${mode.toLowerCase()}-${brightness.name}.png')
+              File('${directory.path}/recording-${mode.toLowerCase()}-$suffix.png')
                   .writeAsBytesSync(data!.buffer.asUint8List());
               image.dispose();
             });
@@ -448,6 +599,7 @@ Future<void> _withRecording(
   bool autoStart = true,
   bool imperial = false,
   bool gpsEnabled = true,
+  double targetDistanceKm = 5,
   String recordingMode = 'free_recording',
   required Future<void> Function(_RecordingFixture) run,
 }) async {
@@ -497,7 +649,7 @@ Future<void> _withRecording(
           home: ActiveTrackingScreen(
               route: recordingMode == 'plan_route'
                   ? PathRoute.fromJson({
-                      'targetDistanceKm': 5.0,
+                      'targetDistanceKm': targetDistanceKm,
                       'distanceKm': 4.29,
                       'geometry': {
                         'coordinates': [

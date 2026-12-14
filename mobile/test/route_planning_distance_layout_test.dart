@@ -1,322 +1,219 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show SemanticsAction;
+import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:karipa/screens/route_planning_screen.dart';
 import 'package:karipa/theme/app_theme.dart';
-import 'package:karipa/theme/design_tokens.dart';
+
+final _field = find.byType(TextField);
+final _generate = find.widgetWithText(ElevatedButton, 'Generate Routes');
+const _location = MethodChannel('flutter.baseflow.com/geolocator');
+const _emptyError = 'Enter a target distance.';
+const _numberError = 'Enter a valid distance.';
+const _decimalError = 'Enter a digit after the decimal separator.';
+const _rangeError = 'Enter a distance from 3 to 100 km.';
+const _precisionError = 'Use 0.5 km steps, such as 4.5 km.';
+
+Future<void> _mount(
+  WidgetTester tester, {
+  Size size = const Size(320, 640),
+  double scale = 1,
+  Brightness brightness = Brightness.light,
+  String activity = 'running',
+}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.resetDevicePixelRatio);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetViewInsets);
+  await tester.pumpWidget(MaterialApp(
+    theme: AppTheme.buildTheme(brightness: brightness, useGoogleFonts: false),
+    builder: (context, child) => MediaQuery(
+      data:
+          MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+      child: child!,
+    ),
+    home: RoutePlanningScreen(activity: activity),
+  ));
+  await tester.pumpAndSettle();
+}
+
+TextField _distanceField(WidgetTester tester) =>
+    tester.widget<TextField>(_field);
 
 void main() {
-  testWidgets('distance slider and presets remain accessible on small screens',
+  testWidgets('the single distance field is editable and labeled on arrival',
       (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 800);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(
-            sliderTheme:
-                AppTheme.buildTheme(useGoogleFonts: false).sliderTheme),
-        home: const RoutePlanningScreen(activity: 'walking'),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await _mount(tester, activity: 'walking');
 
-    final sliderFinder = find.byType(Slider);
-    final slider = tester.widget<Slider>(sliderFinder);
-    expect(tester.getSize(sliderFinder).height, greaterThanOrEqualTo(48));
-    expect(slider.min, 3.0);
-    expect(slider.max, 30.0);
-    expect(slider.divisions, 54);
-    expect(slider.value, 3.0);
-    expect(find.text('3.0 km'), findsOneWidget);
-    expect(slider.semanticFormatterCallback?.call(3.0), '3.0 kilometers');
-    expect(slider.semanticFormatterCallback?.call(30.0), '30.0 kilometers');
-    final sliderSemantics = tester.getSemantics(sliderFinder);
-    expect(sliderSemantics.getSemanticsData().label, 'Target distance');
-    expect(find.bySemanticsLabel('Selected distance'), findsOneWidget);
+    final field = _distanceField(tester);
+    expect(field.controller!.text, '3.0');
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(field.keyboardType,
+        const TextInputType.numberWithOptions(decimal: true));
+    expect(field.textInputAction, TextInputAction.done);
+    final label = find.text('Target distance');
+    final unit = find.text('km');
+    final presets = find.byType(ChoiceChip);
+    expect(label, findsOneWidget);
+    expect(unit, findsOneWidget);
+    expect(tester.getRect(label).bottom, lessThan(tester.getRect(_field).top));
+    expect(tester.getRect(_field).bottom,
+        lessThan(tester.getRect(presets.first).top));
+    expect(tester.getRect(presets.last).bottom,
+        lessThan(tester.getRect(find.text('Estimated time')).top));
+    expect(find.byType(Slider), findsNothing);
+    expect(find.byType(TextButton), findsNothing);
+
+    final editable = tester.getSemantics(find.byType(EditableText));
+    expect(editable.label, 'Target distance in kilometers');
+    expect(editable.value, '3.0');
+    final preset = find.text('3 km');
     expect(
-      tester
-          .getSemantics(find.bySemanticsLabel('Selected distance'))
-          .getSemanticsData()
-          .value,
-      '3.0 kilometers',
-    );
+        tester
+            .getSemantics(preset)
+            .getSemanticsData()
+            .flagsCollection
+            .isSelected,
+        Tristate.isTrue);
 
-    const visibleNarrowScreenPresetsKm = [3, 15, 30];
-    final presetRects = <Rect>[];
-    final layoutRect = tester.getRect(
-      find
-          .ancestor(of: sliderFinder, matching: find.byType(LayoutBuilder))
-          .first,
-    );
-    for (final distance in visibleNarrowScreenPresetsKm) {
-      final preset = find.text('$distance km').last;
-      expect(preset, findsOneWidget);
-      final rect = tester.getRect(preset);
-      presetRects.add(rect);
-      expect(rect.left, greaterThanOrEqualTo(0));
-      expect(rect.right, lessThanOrEqualTo(320));
-      expect(tester.widget<Text>(preset).maxLines, 1);
-      expect(
-        tester.getSemantics(preset).getSemanticsData().flagsCollection.isButton,
-        isFalse,
-      );
-    }
-    for (final hiddenDistance in [20, 25]) {
-      expect(find.text('$hiddenDistance km'), findsNothing);
-    }
-    expect(
-      presetRects[0].center.dy,
-      closeTo(presetRects[1].center.dy, 0.1),
-    );
-    expect(
-      presetRects[1].center.dy,
-      closeTo(presetRects[2].center.dy, 0.1),
-    );
-    for (var first = 0; first < presetRects.length; first++) {
-      for (var second = first + 1; second < presetRects.length; second++) {
-        expect(
-          presetRects[first]
-              .inflate(4)
-              .overlaps(presetRects[second].inflate(4)),
-          isFalse,
-        );
-      }
-    }
-
-    await tester.tapAt(
-      tester.getCenter(find.text('15 km')),
-    );
+    await tester.tap(unit);
     await tester.pumpAndSettle();
-    expect(tester.widget<Slider>(sliderFinder).value, 3.0);
-
-    final controlTheme = tester.widget<SliderTheme>(find.byType(SliderTheme));
-    expect(controlTheme.data.activeTrackColor, KaripaPalette.veniceBlue);
-    expect(controlTheme.data.thumbColor, KaripaPalette.veniceBlue);
-    expect(find.byType(TextButton), findsWidgets);
-    expect(find.byType(ChoiceChip), findsNWidgets(3));
-
-    final maximumMarkerWidth =
-        presetRects.map((rect) => rect.width).reduce((first, second) {
-      return math.max(first, second).toDouble();
-    });
-    final sliderInset = math.max(24.0, maximumMarkerWidth / 2);
-    final expectedLabelCenters = visibleNarrowScreenPresetsKm.map((distance) {
-      final normalizedValue = (distance - 3) / 27;
-      return layoutRect.left +
-          sliderInset +
-          6 +
-          normalizedValue * (layoutRect.width - 2 * sliderInset - 12);
-    }).toList(growable: false);
-    for (var index = 0; index < presetRects.length; index++) {
-      expect(presetRects[index].center.dx,
-          closeTo(expectedLabelCenters[index], 1));
-    }
-
-    final sliderRect = tester.getRect(sliderFinder);
-    await tester.tapAt(Offset(sliderRect.center.dx, sliderRect.top + 2));
+    expect(field.focusNode!.hasFocus, isTrue);
+    await tester.enterText(_field, '');
+    expect(find.text(_emptyError), findsNothing);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
-    final tappedValue = tester.widget<Slider>(sliderFinder).value;
-    expect(tappedValue, greaterThan(10.0));
-    expect(
-      (tappedValue - 3.0) / 0.5,
-      closeTo(((tappedValue - 3.0) / 0.5).roundToDouble(), 0.00001),
-    );
-
-    final drag = await tester.startGesture(sliderRect.center);
-    await drag.moveBy(const Offset(1000, 0));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(tester.widget<Slider>(sliderFinder).value, 30.0);
-    expect(tester.widget<Slider>(sliderFinder).label, '30.0 km');
-    expect(find.text('30.0 km'), findsOneWidget);
-    await drag.up();
-    await tester.pumpAndSettle();
-
-    final sliderFocus = tester.widget<FocusableActionDetector>(find.descendant(
-        of: sliderFinder, matching: find.byType(FocusableActionDetector)));
-    sliderFocus.focusNode!.requestFocus();
-    await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-    await tester.pumpAndSettle();
-    expect(tester.widget<Slider>(sliderFinder).value, 29.5);
-    tester.semantics.performAction(
-      find.semantics.byAction(SemanticsAction.increase),
-      SemanticsAction.increase,
-    );
-    await tester.pumpAndSettle();
-    expect(tester.widget<Slider>(sliderFinder).value, 30.0);
-    await tester
-        .tapAt(Offset(presetRects.first.center.dx, sliderRect.center.dy));
-    await tester.pumpAndSettle();
-    expect(tester.widget<Slider>(sliderFinder).value, 3.0);
-    await tester
-        .tapAt(Offset(presetRects.last.center.dx, sliderRect.center.dy));
-    await tester.pumpAndSettle();
-    expect(tester.widget<Slider>(sliderFinder).value, 30.0);
-    await tester.ensureVisible(find.text('Prioritize Sidewalks & Trails'));
-    await tester.pumpAndSettle();
-    await tester
-        .ensureVisible(find.widgetWithText(ElevatedButton, 'Generate Routes'));
-    await tester.pumpAndSettle();
-    final actionTop = tester
-        .getTopLeft(find.widgetWithText(ElevatedButton, 'Generate Routes'))
-        .dy;
-    final preferenceBottom =
-        tester.getBottomLeft(find.text('Prioritize Sidewalks & Trails')).dy;
-    expect(actionTop - preferenceBottom, greaterThanOrEqualTo(20));
-    expect(tester.takeException(), isNull);
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(find.text(_emptyError), findsOneWidget);
+    expect(unit, findsOneWidget);
+    expect(label, findsOneWidget);
   }, semanticsEnabled: true);
 
   for (final brightness in Brightness.values) {
-    for (final (size, scale, highContrast) in [
-      (const Size(320, 640), 2.0, false),
-      (const Size(320, 640), 1.0, false),
-      (const Size(390, 844), 1.0, false),
-      (const Size(640, 320), 2.0, true),
-    ]) {
-      testWidgets(
-          'slider labels and contrast at $size text $scale ${brightness.name}',
-          (tester) async {
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = size;
-        addTearDown(tester.view.resetDevicePixelRatio);
-        addTearDown(tester.view.resetPhysicalSize);
-        final theme =
-            AppTheme.buildTheme(brightness: brightness, useGoogleFonts: false);
-        await tester.pumpWidget(MaterialApp(
-          theme: theme,
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(scale),
-              highContrast: highContrast,
-            ),
-            child: child!,
-          ),
-          home: const RoutePlanningScreen(activity: 'walking'),
-        ));
-        await tester.pumpAndSettle();
-        final slider = find.byType(Slider);
-        await tester.ensureVisible(slider);
-        await tester.pumpAndSettle();
-        final layout = find
-            .ancestor(of: slider, matching: find.byType(LayoutBuilder))
-            .first;
-        final markers = find.descendant(
-          of: layout,
-          matching: find.byType(AnimatedScale),
-        );
-        final bounds = tester.getRect(layout);
-        final sliderInset =
-            (tester.widget<Slider>(slider).padding! as EdgeInsets).left;
-        final travelStart = bounds.left + sliderInset + 6;
-        final travelWidth = bounds.width - 2 * (sliderInset + 6);
-        final distances = <int>[];
-        for (final marker in markers.evaluate()) {
-          final text = find.descendant(
-              of: find.byWidget(marker.widget), matching: find.byType(Text));
-          final distance =
-              int.parse(tester.widget<Text>(text).data!.split(' ').first);
-          distances.add(distance);
-          final rect = tester.getRect(text);
-          expect(rect.left, greaterThanOrEqualTo(bounds.left));
-          expect(rect.right, lessThanOrEqualTo(bounds.right));
-          expect(rect.center.dx,
-              closeTo(travelStart + (distance - 3) / 27 * travelWidth, 0.1));
-        }
-        expect(distances, containsAll([3, 30]));
-        if (scale == 1 && size.width == 390) expect(distances, contains(15));
+    testWidgets('presets wrap and retain contrast at 200% text in $brightness',
+        (tester) async {
+      await _mount(tester, scale: 2, brightness: brightness);
+      final presets = find.byType(ChoiceChip);
+      expect(presets, findsNWidgets(4));
+      final fieldBounds = tester.getRect(_field);
+      final chipRows = <double>{};
+      for (final element in presets.evaluate()) {
+        final chip = find.byWidget(element.widget);
+        final bounds = tester.getRect(chip);
+        chipRows.add(bounds.top);
+        expect(bounds.height, greaterThanOrEqualTo(48));
+        expect(bounds.left, greaterThanOrEqualTo(fieldBounds.left));
+        expect(bounds.right, lessThanOrEqualTo(fieldBounds.right));
+      }
+      expect(chipRows, hasLength(greaterThan(1)));
+      expect(tester.getRect(find.text('Estimated time')).bottom,
+          lessThan(tester.getRect(find.text('~18 min')).top));
 
-        final scheme = theme.colorScheme;
-        final control =
-            tester.widget<SliderTheme>(find.byType(SliderTheme)).data;
-        final card = scheme.surfaceContainerLow;
-        final rail = Color.alphaBlend(control.inactiveTrackColor!, card);
-        expect(control.inactiveTrackColor!.a == 1, highContrast);
-        for (final (foreground, background) in [
-          (control.activeTrackColor!, rail),
-          (control.thumbColor!, card),
-          (control.inactiveTickMarkColor!, rail),
-          (highContrast ? scheme.onSurface : scheme.outline, rail),
-          (highContrast ? scheme.onSurface : scheme.outline, card),
-          (control.activeTickMarkColor!, control.activeTrackColor!),
-          (scheme.onPrimary, control.thumbColor!),
-        ]) {
-          expect(_contrast(foreground, background), greaterThanOrEqualTo(3));
-        }
-        for (final (foreground, background) in [
-          (scheme.onSurface, card),
-          (scheme.onSurfaceVariant, card),
-          (scheme.primary, card),
-          (
-            control.valueIndicatorTextStyle!.color!,
-            control.valueIndicatorColor!
-          ),
-        ]) {
-          expect(_contrast(foreground, background), greaterThanOrEqualTo(4.5));
-        }
-
-        final lastPreference = find.widgetWithText(
-            SwitchListTile, 'Prioritize Sidewalks & Trails');
-        await Scrollable.ensureVisible(tester.element(lastPreference),
-            alignment: 1);
-        await tester.pumpAndSettle();
-        final viewport = tester.getRect(find.byType(SingleChildScrollView));
-        final row = tester.getRect(lastPreference);
-        if (scale == 1) {
-          expect(row.top, greaterThanOrEqualTo(viewport.top - 0.1));
-        }
-        expect(row.bottom, lessThanOrEqualTo(viewport.bottom + 0.1));
-        expect(
-            viewport.bottom,
-            lessThanOrEqualTo(tester
-                .getTopLeft(
-                    find.widgetWithText(ElevatedButton, 'Generate Routes'))
-                .dy));
-        expect(tester.takeException(), isNull);
-      });
-    }
+      final field = _distanceField(tester);
+      final theme = Theme.of(tester.element(_field));
+      final fill = field.decoration!.fillColor!;
+      expect(_contrast(field.style!.color!, fill), greaterThanOrEqualTo(4.5));
+      final decoration = theme.inputDecorationTheme;
+      expect(_contrast(decoration.enabledBorder!.borderSide.color, fill),
+          greaterThanOrEqualTo(3));
+      expect(_contrast(decoration.focusedBorder!.borderSide.color, fill),
+          greaterThanOrEqualTo(3));
+      expect(tester.takeException(), isNull);
+    });
   }
 
-  for (final scale in [1.0, 2.0]) {
-    testWidgets(
-        'Generate Routes clears the keyboard and retains its loading state at text $scale',
-        (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(320, 640);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetViewInsets);
-      const location = MethodChannel('flutter.baseflow.com/geolocator');
-      final serviceEnabled = Completer<bool>();
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        location,
-        (call) => serviceEnabled.future,
-      );
-      addTearDown(() => tester.binding.defaultBinaryMessenger
-          .setMockMethodCallHandler(location, null));
-      await tester.pumpWidget(MaterialApp(
-        theme: AppTheme.buildTheme(useGoogleFonts: false),
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(context)
-              .copyWith(textScaler: TextScaler.linear(scale)),
-          child: child!,
-        ),
-        home: const RoutePlanningScreen(activity: 'cycling'),
-      ));
+  testWidgets('valid edits update estimates and boundaries stay exact',
+      (tester) async {
+    await _mount(tester);
+    for (final (text, estimate) in [
+      ('3', '~18 min'),
+      ('4.5', '~27 min'),
+      ('30', '~3 hr'),
+      ('30.5', '~3 hr 3 min'),
+      ('100.000', '~10 hr'),
+    ]) {
+      await tester.enterText(_field, text);
       await tester.pumpAndSettle();
+      expect(_distanceField(tester).controller!.text, text);
+      expect(find.text(estimate), findsOneWidget);
+      expect(_distanceField(tester).decoration!.errorText, isNull);
+    }
 
-      final custom = find.text('Enter a custom distance');
-      await tester.ensureVisible(custom);
-      await tester.tap(custom);
+    for (final (text, error) in [
+      ('4.', _decimalError),
+      ('invalid', _numberError),
+      ('4.25', _precisionError),
+      ('4.5000000000000000001', _precisionError),
+      ('2.5', _rangeError),
+      ('100.0000000000000000001', _rangeError),
+      ('100.5', _rangeError),
+    ]) {
+      await tester.enterText(_field, text);
       await tester.pumpAndSettle();
-      final field = find.byType(TextField);
-      await tester.ensureVisible(field);
-      await tester.enterText(field, '42.5');
+      expect(_distanceField(tester).controller!.text, text);
+      expect(_distanceField(tester).decoration!.errorText, isNull);
+      expect(find.text('~10 hr'), findsNothing);
+      _distanceField(tester).focusNode!.unfocus();
+      await tester.pumpAndSettle();
+      expect(find.text(error), findsOneWidget);
+    }
+  });
+
+  testWidgets('invalid Generate focuses the field and never starts location',
+      (tester) async {
+    var locationCalls = 0;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_location, (_) async {
+      locationCalls++;
+      return false;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(_location, null));
+    await _mount(tester, size: const Size(640, 360), scale: 2);
+    await tester.enterText(_field, '10');
+    await tester.pumpAndSettle();
+    expect(find.text('~1 hr'), findsOneWidget);
+    await tester.enterText(_field, '');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(_generate);
+    await tester.pumpAndSettle();
+    expect(_generate.hitTestable(), findsOneWidget);
+    expect(tester.getRect(_generate).bottom, lessThanOrEqualTo(160));
+
+    await tester.tap(_generate);
+    await tester.pumpAndSettle();
+    expect(locationCalls, 0);
+    expect(_distanceField(tester).focusNode!.hasFocus, isTrue);
+    expect(_distanceField(tester).controller!.text, isEmpty);
+    expect(find.text('~1 hr'), findsNothing);
+    await tester.ensureVisible(find.text(_emptyError));
+    await tester.pumpAndSettle();
+    expect(find.text(_emptyError).hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final replacement = find.widgetWithText(ChoiceChip, '~42.5K');
+    await tester.ensureVisible(replacement);
+    await tester.pumpAndSettle();
+    await tester.tap(replacement);
+    await tester.pumpAndSettle();
+    expect(_distanceField(tester).controller!.text, '42.5');
+    expect(find.text(_emptyError), findsNothing);
+  });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('generation dismisses the keyboard and locks edits at $scale',
+        (tester) async {
+      final serviceEnabled = Completer<bool>();
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+          _location, (_) => serviceEnabled.future);
+      addTearDown(() => messenger.setMockMethodCallHandler(_location, null));
+      await _mount(tester, scale: scale, activity: 'cycling');
+      await tester.enterText(_field, '42.5');
       tester.view.viewInsets = const FakeViewPadding(bottom: 220);
       await tester.pumpAndSettle();
       expect(tester.testTextInput.isVisible, isTrue);
@@ -326,21 +223,12 @@ void main() {
       final scroll = Scrollable.of(tester.element(preference)).position;
       scroll.jumpTo(scroll.maxScrollExtent);
       await tester.pumpAndSettle();
-      final action = find.widgetWithText(ElevatedButton, 'Generate Routes');
-      final actionRect = tester.getRect(action);
-      expect(action.hitTestable(), findsOneWidget);
-      expect(actionRect.bottom, lessThanOrEqualTo(640 - 220));
-      expect(tester.getRect(preference).bottom, lessThan(actionRect.top));
-      if (scale == 1) {
-        expect(
-            tester.getRect(preference).top,
-            greaterThanOrEqualTo(
-                tester.getTopLeft(find.byType(SingleChildScrollView)).dy));
-      }
-      expect(find.descendant(of: action, matching: find.byType(Icon)),
-          findsNothing);
+      expect(_generate.hitTestable(), findsOneWidget);
+      final actionBounds = tester.getRect(_generate);
+      expect(actionBounds.bottom, lessThanOrEqualTo(640 - 220));
+      expect(tester.getRect(preference).bottom, lessThan(actionBounds.top));
 
-      await tester.tap(action);
+      await tester.tap(_generate);
       await tester.pump();
       final loading =
           find.widgetWithText(ElevatedButton, 'Generating & Ranking Routes...');
@@ -350,169 +238,20 @@ void main() {
               of: loading, matching: find.byType(CircularProgressIndicator)),
           findsOneWidget);
       expect(tester.widget<ElevatedButton>(loading).onPressed, isNull);
-      expect(tester.widget<Slider>(find.byType(Slider)).onChanged, isNull);
-      expect(tester.widget<TextField>(field).enabled, isFalse);
-      // The platform dismisses the keyboard after Generate Routes unfocuses it.
+      expect(_distanceField(tester).enabled, isFalse);
+      expect(
+          tester
+              .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+              .every((chip) => chip.onSelected == null),
+          isTrue);
       expect(tester.testTextInput.isVisible, isFalse);
+
       await tester.pumpWidget(const SizedBox.shrink());
       serviceEnabled.complete(false);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
   }
-
-  testWidgets('slider snaps to stops and gives one haptic per snap',
-      (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 800);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    final hapticCalls = <MethodCall>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'HapticFeedback.vibrate') hapticCalls.add(call);
-        return null;
-      },
-    );
-    addTearDown(() {
-      tester.binding.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, null);
-    });
-
-    await tester.pumpWidget(
-      const MaterialApp(home: RoutePlanningScreen(activity: 'walking')),
-    );
-    await tester.pumpAndSettle();
-
-    final sliderFinder = find.byType(Slider);
-    final sliderRect = tester.getRect(sliderFinder);
-    final layoutRect = tester.getRect(
-      find
-          .ancestor(of: sliderFinder, matching: find.byType(LayoutBuilder))
-          .first,
-    );
-    const targetValue = 14.5;
-    const targetPosition = (targetValue - 3) / 27;
-    final targetX = layoutRect.left +
-        24 +
-        6 +
-        targetPosition * (layoutRect.width - 48 - 12);
-
-    await tester.tapAt(Offset(targetX, sliderRect.center.dy));
-    await tester.pump(const Duration(milliseconds: 100));
-
-    expect(tester.widget<Slider>(sliderFinder).value, 15.0);
-    expect(hapticCalls, hasLength(1));
-    expect(
-      hapticCalls.single.arguments,
-      'HapticFeedbackType.selectionClick',
-    );
-    final selectedMarker = find.text('15 km');
-    final selectedMarkerScale = find.ancestor(
-      of: selectedMarker,
-      matching: find.byType(AnimatedScale),
-    );
-    expect(
-      tester.widget<AnimatedScale>(selectedMarkerScale).scale,
-      1.12,
-    );
-
-    await tester.pump(const Duration(milliseconds: 600));
-    await tester.pumpAndSettle();
-    expect(tester.widget<AnimatedScale>(selectedMarkerScale).scale, 1.0);
-
-    final nextStepX =
-        layoutRect.left + 24 + 6 + (12.5 / 27) * (layoutRect.width - 48 - 12);
-    await tester.tapAt(
-      Offset(nextStepX, sliderRect.center.dy),
-    );
-    await tester.pumpAndSettle();
-    expect(tester.widget<Slider>(sliderFinder).value, 15.5);
-    expect(hapticCalls, hasLength(1));
-  });
-
-  testWidgets('custom distances validate and override the standard slider',
-      (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(360, 900);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(
-      const MaterialApp(home: RoutePlanningScreen(activity: 'walking')),
-    );
-    await tester.pumpAndSettle();
-
-    final fieldFinder = find.byType(TextField);
-    await tester.ensureVisible(find.text('Enter a custom distance'));
-    await tester.tap(find.text('Enter a custom distance'));
-    await tester.pumpAndSettle();
-    final field = tester.widget<TextField>(fieldFinder);
-    expect(field.decoration?.labelText, 'Custom distance (km)');
-    expect(field.keyboardType,
-        const TextInputType.numberWithOptions(decimal: true));
-    expect(
-      find.text('30.5?100 km, in 0.5 km steps.'),
-      findsOneWidget,
-    );
-    final sliderFinder = find.byType(Slider);
-    final buttonFinder = find.widgetWithText(ElevatedButton, 'Generate Routes');
-
-    await tester.enterText(fieldFinder, '30');
-    await tester.pumpAndSettle();
-    expect(find.text('Enter a distance greater than 30 km.'), findsOneWidget);
-    expect(tester.widget<Slider>(sliderFinder).onChanged, isNull);
-    expect(tester.widget<ElevatedButton>(buttonFinder).onPressed, isNull);
-
-    await tester.enterText(fieldFinder, 'not a number');
-    await tester.pumpAndSettle();
-    expect(find.text('Enter a valid number of kilometers.'), findsOneWidget);
-
-    await tester.enterText(fieldFinder, '30.25');
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Use 0.5 km increments, such as 30.5 km.'),
-      findsOneWidget,
-    );
-
-    await tester.enterText(fieldFinder, '101');
-    await tester.pumpAndSettle();
-    expect(find.text('Maximum custom distance is 100 km.'), findsOneWidget);
-
-    await tester.enterText(fieldFinder, '42.5');
-    await tester.pumpAndSettle();
-    expect(find.text('42.5 km'), findsOneWidget);
-    expect(tester.widget<Slider>(sliderFinder).value, 3.0);
-    expect(tester.widget<Slider>(sliderFinder).onChanged, isNull);
-    expect(
-        find.text('Custom target active; standard slider covers 3 to 30 km.'),
-        findsOneWidget);
-    expect(tester.widget<ElevatedButton>(buttonFinder).onPressed, isNotNull);
-    expect(
-      tester
-          .getSemantics(find.bySemanticsLabel('Selected distance'))
-          .getSemanticsData()
-          .value,
-      '42.5 kilometers, custom target active',
-    );
-
-    await tester.enterText(fieldFinder, '100');
-    await tester.pumpAndSettle();
-    expect(find.text('100.0 km'), findsOneWidget);
-    expect(tester.widget<ElevatedButton>(buttonFinder).onPressed, isNotNull);
-    expect(
-      tester
-          .getSemantics(find.bySemanticsLabel('Selected distance'))
-          .getSemanticsData()
-          .value,
-      '100.0 kilometers, custom target active',
-    );
-
-    await tester.enterText(fieldFinder, '');
-    await tester.pumpAndSettle();
-    expect(find.text('3.0 km'), findsOneWidget);
-    expect(tester.widget<Slider>(sliderFinder).onChanged, isNotNull);
-  }, semanticsEnabled: true);
 }
 
 double _contrast(Color first, Color second) {

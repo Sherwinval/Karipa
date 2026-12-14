@@ -7,12 +7,14 @@ class NavigationBottomHud extends StatelessWidget {
       required this.hasStarted,
       required this.paused,
       required this.onToggle,
-      required this.onFinish});
+      required this.onFinish,
+      this.showTopDivider = true});
 
   final bool hasStarted;
   final bool paused;
   final VoidCallback onToggle;
   final VoidCallback? onFinish;
+  final bool showTopDivider;
 
   @override
   Widget build(BuildContext context) {
@@ -20,7 +22,9 @@ class NavigationBottomHud extends StatelessWidget {
     final scheme = theme.colorScheme;
     return DecoratedBox(
       decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: scheme.outlineVariant))),
+          border: showTopDivider
+              ? Border(top: BorderSide(color: scheme.outlineVariant))
+              : null),
       child: SafeArea(
           top: false,
           child: Center(

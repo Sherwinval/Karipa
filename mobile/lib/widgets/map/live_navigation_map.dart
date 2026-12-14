@@ -14,6 +14,7 @@ import 'upcoming_turn_arrow_marker.dart';
 class LiveNavigationMap extends StatefulWidget {
   const LiveNavigationMap({
     super.key,
+    this.showGuidanceBanner = true,
     required this.route,
     required this.track,
     required this.location,
@@ -28,6 +29,7 @@ class LiveNavigationMap extends StatefulWidget {
   final double? heading;
   final double? accuracy;
   final RouteProgressTracker? progress;
+  final bool showGuidanceBanner;
 
   @override
   State<LiveNavigationMap> createState() => _LiveNavigationMapState();
@@ -167,7 +169,7 @@ class _LiveNavigationMapState extends State<LiveNavigationMap>
               Builder(builder: _markers),
             ],
           ),
-          if (progress != null && bannerHeight > 0)
+          if (widget.showGuidanceBanner && progress != null && bannerHeight > 0)
             Positioned(
               top: 6,
               left: 16,

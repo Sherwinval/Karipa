@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:karipa/config/api_config.dart';
 import 'package:karipa/screens/route_planning_screen.dart';
 import 'package:karipa/theme/app_theme.dart';
 import 'package:karipa/utils/planning_duration.dart';
@@ -39,14 +40,26 @@ Future<void> tap(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
-double distance(WidgetTester tester) => double.parse(tester
-    .getSemantics(find.bySemanticsLabel('Selected distance'))
-    .getSemanticsData()
-    .value
-    .split(' ')
-    .first);
+double distance(WidgetTester tester) => double.parse(
+    tester.widget<TextField>(find.byType(TextField)).controller!.text);
+
+MockClient _routeClient(Future<http.Response> Function(http.Request) generate) {
+  return MockClient((request) async {
+    if (request.url.path == '/api/health' &&
+        request.url.host == Uri.parse(ApiConfig.baseUrl).host) {
+      return http.Response('{"status":"ok","service":"karipa-backend"}', 200);
+    }
+    if (request.method == 'POST' &&
+        request.url.path == '/api/routes/generate') {
+      return generate(request);
+    }
+    return http.Response('{}', 404);
+  });
+}
 
 void main() {
+  setUp(ApiConfig.resetForTesting);
+
   testWidgets('location failure is revealed and generation can be retried',
       (tester) async {
     const gps = MethodChannel('flutter.baseflow.com/geolocator');
@@ -121,7 +134,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },
-        () => MockClient((request) {
+        () => _routeClient((_) {
               calls++;
               return calls == 1
                   ? stalled.future
@@ -168,9 +181,10 @@ void main() {
                       const Scaffold(body: Text('Route results fixture')));
             }));
         await tester.pumpAndSettle();
-        await tap(tester, 'Enter a custom distance');
-        await tester.enterText(find.byType(TextField), '42.5');
+        await tester.enterText(find.byType(TextField), '4.5');
         await tester.pumpAndSettle();
+        expect(find.text(planningDuration(activity, 4.5).duration),
+            findsOneWidget);
         await tester.ensureVisible(find.text('Avoid Major Roads'));
         await tester.tap(find.text('Avoid Major Roads'));
         await tester.pumpAndSettle();
@@ -184,7 +198,7 @@ void main() {
         final payload =
             jsonDecode(requests.single.body) as Map<String, dynamic>;
         expect(payload['activity'], activity);
-        expect(payload['targetDistanceKm'], 42.5);
+        expect(payload['targetDistanceKm'], 4.5);
         expect(payload['preferences'], {
           'preferLoop': true,
           'avoidMajorRoads': false,
@@ -200,26 +214,24 @@ void main() {
             jsonEncode({
               'success': true,
               'routes': [
-                {'id': 'fixture', 'distanceKm': 42.5}
+                {'id': 'fixture', 'distanceKm': 4.5}
               ]
             }),
             200));
         await tester.pumpAndSettle();
         expect(destination?.name, '/recommended_routes');
-        expect((destination!.arguments as Map)['targetDistanceKm'], 42.5);
+        expect((destination!.arguments as Map)['targetDistanceKm'], 4.5);
         expect((destination!.arguments as Map)['activity'], activity);
         Navigator.pop(tester.element(find.text('Route results fixture')));
         await tester.pumpAndSettle();
-        expect(
-            tester.widget<TextField>(find.byType(TextField)).controller!.text,
-            '42.5');
+        expect(distance(tester), 4.5);
         expect(
             tester
                 .widget<ElevatedButton>(find.byType(ElevatedButton))
                 .onPressed,
             isNotNull);
       },
-          () => MockClient((request) {
+          () => _routeClient((request) {
                 requests.add(request);
                 return response.future;
               }));
@@ -233,54 +245,50 @@ void main() {
     expect(planningDuration('unknown', 5).duration, 'Unavailable');
     expect(planningDuration('walking', double.nan).duration, 'Unavailable');
   });
-  testWidgets(
-      'presets, custom target, standard slider and estimates stay synchronized',
+  testWidgets('presets, typed distances and estimates stay synchronized',
       (tester) async {
     await mount(tester);
-    final semantics = tester.ensureSemantics();
+    final field = find.byType(TextField);
+    final selected = find
+        .byWidgetPredicate((widget) => widget is ChoiceChip && widget.selected);
     await tap(tester, '5K');
     expect(distance(tester), 5);
     expect(find.text('~30 min'), findsOneWidget);
     await tap(tester, '~42.5K');
     expect(distance(tester), 42.5);
-    expect(find.byType(TextField), findsOneWidget);
-    expect(tester.widget<Slider>(find.byType(Slider)).value, 5);
-    expect(tester.widget<Slider>(find.byType(Slider)).onChanged, isNull);
-    await tap(tester, 'Return to standard slider');
-    expect(distance(tester), 5);
-    expect(find.byType(TextField), findsNothing);
+    expect(find.descendant(of: selected, matching: find.text('~42.5K')),
+        findsOneWidget);
     await tap(tester, 'Half 21K');
     expect(distance(tester), 21);
-    final slider = tester.widget<Slider>(find.byType(Slider));
-    slider.onChanged!(22.5);
+    await tester.enterText(field, '42.500');
     await tester.pumpAndSettle();
-    expect(distance(tester), 22.5);
-    expect(
-        tester
-            .widgetList<ChoiceChip>(find.byType(ChoiceChip))
-            .where((chip) => chip.selected),
-        isEmpty);
-    semantics.dispose();
+    expect(find.descendant(of: selected, matching: find.text('~42.5K')),
+        findsOneWidget);
+    await tester.enterText(field, '10');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: selected, matching: find.text('10K')),
+        findsOneWidget);
+    await tester.enterText(field, '4,5');
+    await tester.pumpAndSettle();
+    expect(find.text('~27 min'), findsOneWidget);
+    expect(selected, findsNothing);
   });
   for (final activity in ['walking', 'jogging', 'running', 'cycling']) {
-    testWidgets('$activity preserves limits, defaults and title',
-        (tester) async {
+    testWidgets('$activity preserves defaults and title', (tester) async {
       await mount(tester, activity: activity);
       expect(
           find.text(
               'Plan ${activity[0].toUpperCase()}${activity.substring(1)}'),
           findsOneWidget);
-      final slider = tester.widget<Slider>(find.byType(Slider));
-      expect(slider.min, 3);
-      expect(slider.max, 30);
-      expect(slider.divisions, 54);
+      expect(distance(tester), 3);
       final switches =
           tester.widgetList<SwitchListTile>(find.byType(SwitchListTile));
       expect(switches.length, activity == 'cycling' ? 4 : 3);
       expect(switches.every((tile) => tile.value), true);
-      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
       if (activity == 'cycling') {
         await tap(tester, '50 km');
+        expect(distance(tester), 50);
         expect(find.text('~2 hr 30 min'), findsOneWidget);
       }
     });
@@ -288,26 +296,22 @@ void main() {
   for (final width in [320.0, 360.0, 375.0, 390.0, 414.0, 430.0]) {
     for (final brightness in Brightness.values) {
       testWidgets(
-          '$width $brightness expanded custom at 200% text with keyboard',
+          '$width $brightness distance entry at 200% text with keyboard',
           (tester) async {
         await mount(tester,
             width: width, brightness: brightness, scale: 2, keyboard: 220);
-        await tap(tester, 'Enter a custom distance');
         await tester.ensureVisible(find.byType(TextField));
         await tester.enterText(find.byType(TextField), '30.25');
         await tester.pumpAndSettle();
-        expect(
-            tester
-                .widget<ElevatedButton>(find.byType(ElevatedButton))
-                .onPressed,
-            isNull);
+        final action = find.byType(ElevatedButton);
+        const precisionError = 'Use 0.5 km steps, such as 4.5 km.';
+        expect(find.text(precisionError), findsNothing);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(find.text(precisionError).hitTestable(), findsOneWidget);
         await tester.enterText(find.byType(TextField), '100');
         await tester.pumpAndSettle();
-        expect(
-            tester
-                .widget<ElevatedButton>(find.byType(ElevatedButton))
-                .onPressed,
-            isNotNull);
+        expect(find.text(precisionError), findsNothing);
         await tester.ensureVisible(find.text('Prioritize Sidewalks & Trails'));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);

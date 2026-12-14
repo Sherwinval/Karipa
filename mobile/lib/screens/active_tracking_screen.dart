@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../theme/design_tokens.dart';
@@ -13,6 +14,7 @@ import '../services/calorie_estimation_service.dart';
 import '../widgets/activity_confirmation_dialog.dart';
 import '../widgets/route_map_widget.dart';
 import '../widgets/map/navigation_bottom_hud.dart';
+import '../widgets/map/navigation_top_banner.dart';
 import '../services/unit_preferences.dart';
 
 part 'active_tracking_view.dart';
@@ -39,9 +41,15 @@ class ActiveTrackingScreen extends StatefulWidget {
 class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     with WidgetsBindingObserver {
   bool _showStats = false;
-  final _mapKey = GlobalKey();
+  final _trackingScrollController = ScrollController();
 
-  void _selectStats(bool selected) => setState(() => _showStats = selected);
+  void _selectStats(bool selected) {
+    if (_showStats == selected) return;
+    if (_trackingScrollController.hasClients) {
+      _trackingScrollController.jumpTo(0);
+    }
+    setState(() => _showStats = selected);
+  }
 
   // Activity state
   bool _isPaused = false;
@@ -409,6 +417,7 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     _locationSubscription?.cancel();
     _gpsFreshnessTimer?.cancel();
     _metricTick.dispose();
+    _trackingScrollController.dispose();
     super.dispose();
   }
 

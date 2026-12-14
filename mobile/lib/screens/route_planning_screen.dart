@@ -1,8 +1,6 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../theme/design_tokens.dart';
 import '../services/location_service.dart';
 import '../services/api_service.dart';
@@ -11,7 +9,6 @@ import '../widgets/green_accent_icon.dart';
 
 part 'route_planning_view.dart';
 part 'route_planning_distance.dart';
-part 'route_planning_slider.dart';
 
 class RoutePlanningScreen extends StatefulWidget {
   final String activity;
@@ -24,31 +21,18 @@ class RoutePlanningScreen extends StatefulWidget {
 
 class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
   static const _minimumTargetDistanceKm = 3.0;
-  static const _maximumTargetDistanceKm = 30.0;
-  static const _maximumCustomDistanceKm = 100.0;
-  static const _targetDistanceStepKm = 0.5;
-  static const _distanceSnapThresholdKm = 0.5;
-  static const _sliderTrackHeight = 12.0;
-  static const _sliderThumbRadius = 12.0;
-  static const _sliderOverlayRadius = 24.0;
-  static const _distancePresetsKm = <double>[
-    3,
-    5,
-    10,
-    15,
-    20,
-    25,
-    30,
-  ];
+  static const _maximumTargetDistanceKm = 100.0;
+  static final _decimalDistance = RegExp(r'^([+-]?[0-9]+)(?:[.,]([0-9]*))?$');
+  static final _trailingZeros = RegExp(r'0+$');
 
   double _targetDistanceKm = _minimumTargetDistanceKm;
-  final _customDistanceController = TextEditingController();
-  final Set<double> _snappedPresetsDuringGesture = {};
-  Timer? _snapEmphasisTimer;
-  double? _emphasizedPresetKm;
-  double? _customTargetDistanceKm;
-  String? _customDistanceError;
-  bool _showCustomDistance = false;
+  final _distanceController = TextEditingController(
+    text: _minimumTargetDistanceKm.toStringAsFixed(1),
+  );
+  final _distanceFocusNode = FocusNode();
+  final _distanceFieldKey = GlobalKey();
+  bool _distanceInputIsValid = true;
+  String? _distanceError;
 
   List<({String label, double km})> get _quickPresets =>
       switch (widget.activity.toLowerCase()) {
@@ -73,26 +57,9 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
 
   void _selectPreset(double km) {
     if (_isGenerating) return;
-    FocusScope.of(context).unfocus();
-    if (km > _maximumTargetDistanceKm) {
-      _customDistanceController.text = km.toStringAsFixed(1);
-      _handleCustomDistanceChanged(_customDistanceController.text);
-      setState(() => _showCustomDistance = true);
-    } else {
-      _customDistanceController.clear();
-      setState(() {
-        _customTargetDistanceKm = null;
-        _customDistanceError = null;
-        _targetDistanceKm = km;
-      });
-    }
-  }
-
-  void _returnToSlider() {
-    FocusScope.of(context).unfocus();
-    _customDistanceController.clear();
-    _handleCustomDistanceChanged('');
-    setState(() => _showCustomDistance = false);
+    _distanceController.text = km.toStringAsFixed(1);
+    _updateDistance(_distanceController.text);
+    _distanceFocusNode.unfocus();
   }
 
   bool _avoidMajorRoads = true;
@@ -104,94 +71,83 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
   String? _errorMessage;
   final _errorKey = GlobalKey();
 
-  bool get _hasCustomDistanceInput =>
-      _customDistanceController.text.trim().isNotEmpty;
-
-  bool get _hasInvalidCustomDistance =>
-      _hasCustomDistanceInput && _customTargetDistanceKm == null;
-
   @override
   void initState() {
     super.initState();
+    _distanceFocusNode.addListener(_handleDistanceFocusChanged);
     _preferCyclingLanes = widget.activity.toLowerCase() == 'cycling';
   }
 
   @override
   void dispose() {
-    _snapEmphasisTimer?.cancel();
-    _customDistanceController.dispose();
+    _distanceFocusNode.dispose();
+    _distanceController.dispose();
     super.dispose();
   }
 
-  void _handleStandardDistanceChanged(double value) {
-    final previousValue = _targetDistanceKm;
-    final isLeavingPreset = _distancePresetsKm.contains(previousValue) &&
-        (value - previousValue).abs() <= _targetDistanceStepKm;
-    final nearestPreset = _distancePresetsKm.reduce(
-      (nearest, preset) =>
-          (preset - value).abs() < (nearest - value).abs() ? preset : nearest,
-    );
-    final shouldSnap = !isLeavingPreset &&
-        (nearestPreset - value).abs() <= _distanceSnapThresholdKm;
-    final nextValue = shouldSnap ? nearestPreset : value;
-    if (nextValue == previousValue) return;
-    final didSnap = shouldSnap && nextValue != value;
-
-    setState(() {
-      _targetDistanceKm = nextValue;
-      if (didSnap) _emphasizedPresetKm = nearestPreset;
-    });
-    if (didSnap) {
-      _snapEmphasisTimer?.cancel();
-      _snapEmphasisTimer = Timer(const Duration(milliseconds: 450), () {
-        if (!mounted) return;
-        setState(() => _emphasizedPresetKm = null);
-      });
-      if (_snappedPresetsDuringGesture.add(nearestPreset)) {
-        unawaited(HapticFeedback.selectionClick());
-      }
+  void _handleDistanceFocusChanged() {
+    if (!_distanceFocusNode.hasFocus) {
+      _updateDistance(_distanceController.text, showError: true);
     }
   }
 
-  void _handleCustomDistanceChanged(String input) {
-    final trimmedInput = input.trim();
-    setState(() {
-      _customTargetDistanceKm = null;
-      if (trimmedInput.isEmpty) {
-        _customDistanceError = null;
-        return;
-      }
+  static ({double? km, String? error}) _parseDistance(String input) {
+    final text = input.trim();
+    if (text.isEmpty) return (km: null, error: 'Enter a target distance.');
 
-      final distance = double.tryParse(trimmedInput);
-      if (distance == null || !distance.isFinite) {
-        _customDistanceError = 'Enter a valid number of kilometers.';
-        return;
-      }
-      if (distance <= _maximumTargetDistanceKm) {
-        _customDistanceError = 'Enter a distance greater than 30 km.';
-        return;
-      }
-      if (distance > _maximumCustomDistanceKm) {
-        _customDistanceError = 'Maximum custom distance is 100 km.';
-        return;
-      }
+    final match = _decimalDistance.firstMatch(text);
+    if (match == null) return (km: null, error: 'Enter a valid distance.');
+    final fraction = match[2];
+    if (fraction == '') {
+      return (km: null, error: 'Enter a digit after the decimal separator.');
+    }
 
-      final halfStepCount = distance / _targetDistanceStepKm;
-      if (!halfStepCount.isFinite ||
-          halfStepCount != halfStepCount.roundToDouble()) {
-        _customDistanceError = 'Use 0.5 km increments, such as 30.5 km.';
-        return;
-      }
+    // Check the fractional digits before conversion so precision is never lost.
+    final significantFraction =
+        (fraction ?? '').replaceFirst(_trailingZeros, '');
+    final wholeKm = double.parse(match[1]!);
+    if (wholeKm < _minimumTargetDistanceKm ||
+        wholeKm > _maximumTargetDistanceKm ||
+        (wholeKm == _maximumTargetDistanceKm &&
+            significantFraction.isNotEmpty)) {
+      return (km: null, error: 'Enter a distance from 3 to 100 km.');
+    }
+    if (significantFraction.isNotEmpty && significantFraction != '5') {
+      return (km: null, error: 'Use 0.5 km steps, such as 4.5 km.');
+    }
+    return (km: wholeKm + (significantFraction == '5' ? 0.5 : 0), error: null);
+  }
 
-      _customTargetDistanceKm = distance;
-      _customDistanceError = null;
-    });
+  bool _updateDistance(String input, {bool showError = false}) {
+    final parsed = _parseDistance(input);
+    final isValid = parsed.km != null;
+    final error = showError ? parsed.error : null;
+    final distance = parsed.km ?? _targetDistanceKm;
+    if (isValid != _distanceInputIsValid ||
+        error != _distanceError ||
+        distance != _targetDistanceKm) {
+      setState(() {
+        _distanceInputIsValid = isValid;
+        _distanceError = error;
+        _targetDistanceKm = distance;
+      });
+    }
+    return isValid;
   }
 
   Future<void> _handleGenerateRoutes() async {
-    if (_isGenerating || _hasInvalidCustomDistance) return;
+    if (_isGenerating) return;
+    if (!_updateDistance(_distanceController.text, showError: true)) {
+      _distanceFocusNode.requestFocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final fieldContext = _distanceFieldKey.currentContext;
+        if (!mounted || fieldContext == null || _distanceError == null) return;
+        Scrollable.ensureVisible(fieldContext);
+      });
+      return;
+    }
     FocusScope.of(context).unfocus();
-    final distance = _customTargetDistanceKm ?? _targetDistanceKm;
+    final distance = _targetDistanceKm;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
 
     setState(() {
@@ -275,9 +231,6 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
       if (mounted) setState(() => _isGenerating = false);
     }
   }
-
-  void _toggleCustomDistance() =>
-      setState(() => _showCustomDistance = !_showCustomDistance);
 
   void _setPreferLoop(bool value) => setState(() => _preferLoop = value);
 

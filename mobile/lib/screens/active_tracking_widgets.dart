@@ -118,10 +118,12 @@ class _RecordingMetric extends StatelessWidget {
       {required this.label,
       required this.value,
       required this.style,
-      this.unit});
+      this.unit,
+      this.centered = false});
   final String label;
   final String? value;
   final String? unit;
+  final bool centered;
 
   final TextStyle? style;
 
@@ -130,23 +132,37 @@ class _RecordingMetric extends StatelessWidget {
     final theme = Theme.of(context);
     final labelStyle = theme.textTheme.labelMedium
         ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final alignment = centered ? TextAlign.center : TextAlign.start;
+    final caption = Text(label, style: labelStyle, textAlign: alignment);
+    final reading = Text.rich(
+      TextSpan(text: value ?? '—', children: [
+        if (unit != null)
+          TextSpan(
+            text: ' $unit',
+            style: centered
+                ? theme.textTheme.titleLarge
+                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant)
+                : labelStyle,
+          ),
+      ]),
+      textAlign: alignment,
+      style: style?.copyWith(
+        color: value == null
+            ? theme.colorScheme.onSurfaceVariant
+            : theme.colorScheme.primary,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
     return Semantics(
         label:
             '$label, ${value ?? 'unavailable'}${unit == null ? '' : ' $unit'}',
         excludeSemantics: true,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: labelStyle),
-          const SizedBox(height: AppSpacing.xs),
-          Text.rich(
-              TextSpan(text: value ?? '—', children: [
-                if (unit != null) TextSpan(text: ' $unit', style: labelStyle),
-              ]),
-              style: style?.copyWith(
-                  color: value == null
-                      ? theme.colorScheme.onSurfaceVariant
-                      : theme.colorScheme.primary,
-                  fontFeatures: const [FontFeature.tabularFigures()])),
-        ]));
+        child: Column(
+          crossAxisAlignment:
+              centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+          spacing: AppSpacing.xs,
+          children: centered ? [reading, caption] : [caption, reading],
+        ));
   }
 }
 

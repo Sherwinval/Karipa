@@ -3,17 +3,14 @@ part of 'route_planning_screen.dart';
 // Presentation shares the screen library; lifecycle and state stay on the State.
 extension _RoutePlanningDistance on _RoutePlanningScreenState {
   Widget _buildDistanceCard(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final textTheme = theme.textTheme;
     final panel = _panelDecoration(context);
     final choice =
         KaripaGreenAccent.secondaryChoice(panel.color!, colorScheme.brightness);
-    final chipText = Theme.of(context).chipTheme.labelStyle?.color;
-    final hasCustomDistanceInput = _hasCustomDistanceInput;
-    final hasInvalidCustomDistance = _hasInvalidCustomDistance;
-    final selectedDistanceKm = _customTargetDistanceKm ?? _targetDistanceKm;
-    final distanceDisplayText = hasInvalidCustomDistance
-        ? 'Fix custom distance'
-        : '${selectedDistanceKm.toStringAsFixed(1)} km';
+    final chipText = theme.chipTheme.labelStyle?.color;
+    final estimate = planningDuration(widget.activity, _targetDistanceKm);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: panel,
@@ -31,41 +28,51 @@ extension _RoutePlanningDistance on _RoutePlanningScreenState {
               ),
               const SizedBox(width: 8),
               Flexible(
-                child: Text(
-                  'Target Distance',
-                  style: TextStyle(
+                child: ExcludeSemantics(
+                  child: Text(
+                    'Target distance',
+                    style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
-                      color: colorScheme.primary),
+                      color: colorScheme.primary,
+                    ),
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 12),
           Semantics(
-            label: 'Selected distance',
-            value: hasInvalidCustomDistance
-                ? 'Custom distance is invalid. Correct it or clear the field to use the standard slider.'
-                : '${selectedDistanceKm.toStringAsFixed(1)} kilometers${_customTargetDistanceKm == null ? '' : ', custom target active'}',
-            child: ExcludeSemantics(
-              child: Text.rich(
-                hasInvalidCustomDistance
-                    ? TextSpan(text: distanceDisplayText)
-                    : TextSpan(
-                        text: selectedDistanceKm.toStringAsFixed(1),
-                        children: [
-                          TextSpan(
-                              text: ' km',
-                              style: Theme.of(context).textTheme.titleLarge)
-                        ],
-                      ),
-                style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                  color: hasInvalidCustomDistance
-                      ? colorScheme.error
-                      : colorScheme.primary,
-                  fontWeight: FontWeight.bold,
+            label: 'Target distance in kilometers',
+            child: TextField(
+              key: _distanceFieldKey,
+              controller: _distanceController,
+              focusNode: _distanceFocusNode,
+              enabled: !_isGenerating,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              textInputAction: TextInputAction.done,
+              onChanged: _updateDistance,
+              style: textTheme.headlineMedium?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+                color: colorScheme.primary,
+                fontWeight: FontWeight.bold,
+              ),
+              decoration: InputDecoration(
+                fillColor: colorScheme.surface,
+                suffixIcon: ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                        start: AppSpacing.sm, end: AppSpacing.lg),
+                    child: Center(
+                      widthFactor: 1,
+                      child: Text('km',
+                          style: textTheme.titleMedium
+                              ?.copyWith(color: colorScheme.onSurfaceVariant)),
+                    ),
+                  ),
                 ),
+                errorText: _distanceError,
               ),
             ),
           ),
@@ -77,9 +84,10 @@ extension _RoutePlanningDistance on _RoutePlanningScreenState {
                 showCheckmark: true,
                 backgroundColor: colorScheme.surface,
                 selectedColor: choice.surface,
+                materialTapTargetSize: MaterialTapTargetSize.padded,
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-                labelStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    borderRadius: BorderRadius.circular(AppRadii.control)),
+                labelStyle: textTheme.labelLarge?.copyWith(
                     color: WidgetStateColor.resolveWith((states) {
                   if (states.contains(WidgetState.selected) &&
                       !states.contains(WidgetState.disabled)) {
@@ -88,88 +96,33 @@ extension _RoutePlanningDistance on _RoutePlanningScreenState {
                   return WidgetStateProperty.resolveAs(chipText, states) ??
                       colorScheme.onSurface;
                 })),
-                checkmarkColor: _isGenerating
-                    ? Theme.of(context).disabledColor
-                    : choice.foreground,
-                selected: !hasInvalidCustomDistance &&
-                    selectedDistanceKm == preset.km,
+                checkmarkColor:
+                    _isGenerating ? theme.disabledColor : choice.foreground,
+                // Whole and half kilometers are exact doubles.
+                selected:
+                    _distanceInputIsValid && _targetDistanceKm == preset.km,
                 onSelected:
                     _isGenerating ? null : (_) => _selectPreset(preset.km),
               ),
           ]),
-          const SizedBox(height: AppSpacing.sm),
-          _buildDistanceSlider(context),
-          const SizedBox(height: AppSpacing.lg),
-          Text('Snaps to common distances.',
-              style: Theme.of(context).textTheme.bodySmall),
-          TextButton.icon(
-            style: TextButton.styleFrom(
-                alignment: AlignmentDirectional.centerStart,
-                padding: EdgeInsets.zero),
-            onPressed: _isGenerating ? null : _toggleCustomDistance,
-            icon: Icon(_showCustomDistance ? Icons.expand_less : Icons.add),
-            label: Text(_showCustomDistance
-                ? 'Hide custom distance'
-                : 'Enter a custom distance'),
-          ),
-          if (!_showCustomDistance)
-            Padding(
-                padding: const EdgeInsets.only(left: 4, bottom: 8),
-                child: Text('30.5–100 km',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: colorScheme.onSurfaceVariant))),
-          if (_showCustomDistance)
-            TextField(
-              controller: _customDistanceController,
-              enabled: !_isGenerating,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              textInputAction: TextInputAction.done,
-              onChanged: _handleCustomDistanceChanged,
-              decoration: InputDecoration(
-                labelText: 'Custom distance (km)',
-                hintText: 'e.g. 30.5',
-                helperText: '30.5?100 km, in 0.5 km steps.',
-                helperMaxLines: 3,
-                errorText: _customDistanceError,
-              ),
-            ),
-          if (hasCustomDistanceInput)
-            TextButton(
-              onPressed: _isGenerating ? null : _returnToSlider,
-              child: const Text('Return to standard slider'),
-            ),
           const Divider(height: AppSpacing.xl),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-                child: Text('Estimated time',
-                    style: Theme.of(context).textTheme.bodyMedium)),
-            const SizedBox(width: AppSpacing.sm),
-            Flexible(
-                child: Text(
-                    hasInvalidCustomDistance
-                        ? 'Enter a valid distance'
-                        : planningDuration(widget.activity, selectedDistanceKm)
-                            .duration,
-                    textAlign: TextAlign.end,
-                    style: Theme.of(context).textTheme.titleMedium)),
-          ]),
+          OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            spacing: AppSpacing.sm,
+            overflowSpacing: AppSpacing.xs,
+            children: [
+              Text('Estimated time', style: textTheme.bodyMedium),
+              Text(_distanceInputIsValid ? estimate.duration : '—',
+                  semanticsLabel: _distanceInputIsValid ? null : 'Unavailable',
+                  style: textTheme.titleMedium),
+            ],
+          ),
           const SizedBox(height: AppSpacing.xs),
-          if (!hasInvalidCustomDistance)
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: Text(
-                planningDuration(widget.activity, selectedDistanceKm)
-                    .assumption,
-                textAlign: TextAlign.end,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: colorScheme.onSurfaceVariant),
-              ),
-            ),
+          Text(
+            estimate.assumption,
+            style: textTheme.bodySmall
+                ?.copyWith(color: colorScheme.onSurfaceVariant),
+          ),
         ],
       ),
     );

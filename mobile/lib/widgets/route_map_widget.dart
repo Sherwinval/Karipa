@@ -20,11 +20,13 @@ class RouteMapWidget extends StatefulWidget {
   final double? navigationHeading;
   final double? navigationAccuracy;
   final RouteProgressTracker? progress;
+  final bool showGuidanceBanner;
   final RoutePreviewGeometry? previewGeometry;
   final int? previewSection;
 
   const RouteMapWidget({
     super.key,
+    this.showGuidanceBanner = true,
     required this.routePoints,
     this.trackedPoints,
     this.currentLocation,
@@ -140,6 +142,7 @@ class _RouteMapWidgetState extends State<RouteMapWidget> {
           heading: widget.navigationHeading,
           accuracy: widget.navigationAccuracy,
           progress: widget.progress,
+          showGuidanceBanner: widget.showGuidanceBanner,
         ),
       );
     }

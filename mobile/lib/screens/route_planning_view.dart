@@ -4,7 +4,13 @@ part of 'route_planning_screen.dart';
 extension _RoutePlanningView on _RoutePlanningScreenState {
   Widget _buildPlanningScreen(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final hasInvalidCustomDistance = _hasInvalidCustomDistance;
+    final media = MediaQuery.of(context);
+    final keyboardInset = media.viewInsets.bottom;
+    // Keep a usable scroll viewport when the keyboard takes most of the screen.
+    final actionScrolls = keyboardInset > 0 &&
+        media.size.height - keyboardInset - media.padding.vertical <
+            kToolbarHeight + AppSizes.touchTarget * 5;
+    final generateAction = _buildGenerateAction(context);
     return Scaffold(
       backgroundColor: colorScheme.surface,
       appBar: AppBar(
@@ -15,63 +21,19 @@ extension _RoutePlanningView on _RoutePlanningScreenState {
         backgroundColor: colorScheme.surface,
         elevation: 0,
       ),
-      bottomNavigationBar: Padding(
-        padding:
-            EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.xl, AppSpacing.md, AppSpacing.xl, AppSpacing.lg),
-              child: Center(
-                  heightFactor: 1,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                        maxWidth: AppSizes.contentMaxWidth),
-                    child: SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: _isGenerating || hasInvalidCustomDistance
-                              ? null
-                              : _handleGenerateRoutes,
-                          style: ElevatedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(54),
-                            shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14)),
-                            elevation: 0,
-                          ),
-                          child: _isGenerating
-                              ? Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    SizedBox(
-                                      width: 20,
-                                      height: 20,
-                                      child: CircularProgressIndicator(
-                                          color:
-                                              Theme.of(context).disabledColor,
-                                          strokeWidth: 2),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    const Flexible(
-                                      child: Text(
-                                          'Generating & Ranking Routes...',
-                                          style: TextStyle(
-                                              fontWeight: FontWeight.bold)),
-                                    ),
-                                  ],
-                                )
-                              : const Text(
-                                  'Generate Routes',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.bold),
-                                ),
-                        )),
-                  )),
-            )),
-      ),
+      bottomNavigationBar: actionScrolls
+          ? null
+          : Padding(
+              padding: EdgeInsets.only(bottom: keyboardInset),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.xl,
+                      AppSpacing.md, AppSpacing.xl, AppSpacing.lg),
+                  child: generateAction,
+                ),
+              ),
+            ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: EdgeInsets.symmetric(
@@ -203,7 +165,52 @@ extension _RoutePlanningView on _RoutePlanningScreenState {
                 ),
 
               const SizedBox(height: 24),
+              if (actionScrolls) generateAction,
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGenerateAction(BuildContext context) {
+    return Center(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: AppSizes.contentMaxWidth),
+        child: SizedBox(
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: _isGenerating ? null : _handleGenerateRoutes,
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size.fromHeight(54),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+              elevation: 0,
+            ),
+            child: _isGenerating
+                ? Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                            color: Theme.of(context).disabledColor,
+                            strokeWidth: 2),
+                      ),
+                      const SizedBox(width: 12),
+                      const Flexible(
+                        child: Text('Generating & Ranking Routes...',
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                    ],
+                  )
+                : const Text(
+                    'Generate Routes',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
           ),
         ),
       ),
