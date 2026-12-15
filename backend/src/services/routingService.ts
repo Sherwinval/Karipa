@@ -7,6 +7,7 @@ import { RoutingServiceError } from './routingErrors.js';
 import { isValidGeometry, geometryFingerprint, geometriesOverlap } from './routingGeometry.js';
 import { analyzeLoop, isTrueLoop } from './loopMetrics.js';
 import { hasForbiddenRoadMetadata } from './routeSafety.js';
+import { ACCESS_FALLBACK_NOTE, accessDistanceWindowKm, type RouteAccess } from './routeAccess.js';
 
 export interface StartLocation {
   latitude: number;
@@ -28,6 +29,8 @@ export interface CandidateRoute {
   provider?: 'ors' | 'valhalla';
   preferenceMetadata?: RoutePreferences & { dynamicCosting: boolean; backtrackingRatio: number; isLoop?: boolean; costingModel?: string; avoidedFeatures?: string[] };
   generationNote?: string;
+  access?: RouteAccess;
+  fallbackNote?: string;
   distanceKm: number;
   distanceMeters: number;
   durationSeconds: number;
@@ -61,6 +64,9 @@ export interface CandidateGenerationOptions {
 }
 
 export { RoutingServiceError } from './routingErrors.js';
+
+const isWithinAccessDistance = (route: CandidateRoute, target: number) =>
+  Math.abs(route.distanceMeters / 1000 - target) <= accessDistanceWindowKm() + 1e-9;
 
 export function getMaximumDistanceDeviationKm(targetDistanceKm = 0, relaxed = false): number {
   const configuredValue = process.env.ROUTE_MAX_DISTANCE_DEVIATION_KM?.trim();
@@ -96,6 +102,8 @@ export function validateAndDeduplicateCandidateRoutes(
       !route ||
       typeof route !== 'object' ||
       hasForbiddenRoadMetadata(route) ||
+      (route.access?.externalKm && (route.access.startsInHome || route.fallbackNote !== ACCESS_FALLBACK_NOTE ||
+        !isWithinAccessDistance(route, targetDistanceKm))) ||
       typeof route.id !== 'string' ||
       !/^[A-Za-z0-9_-]{1,100}$/.test(route.id) ||
       seenIds.has(route.id)
@@ -214,22 +222,25 @@ export async function generateCandidateRoutes(
   const args = [activity, targetDistanceKm, preferences, startLocation] as const;
   const canRetryPrimary = (result: PromiseSettledResult<CandidateRoute[]>) => result.status === 'fulfilled' ||
     (result.reason instanceof RoutingServiceError && result.reason.providerStatus === 'UNSAFE_ROAD');
+  const accessFallbacks: CandidateRoute[] = [];
 
   // With loop preference off, behavior is unchanged from before.
   const prepare = (route: RawCandidate) => {
     const normalized = normalizeCandidate(route, targetDistanceKm);
     return wantsLoop ? annotateLoopMetrics(normalized) : normalized;
   };
-  const buildPool = (routes: CandidateRoute[]) => validateAndDeduplicateCandidateRoutes(
-    // Best loops go first so deduplication never discards one in favor of a retracing route.
-    wantsLoop ? [...routes].sort((a, b) => loopOrder(a) - loopOrder(b)) : routes,
-    targetDistanceKm,
-  );
+  const buildPool = (routes: CandidateRoute[]) => {
+    accessFallbacks.push(...routes.filter(route => route.access?.externalKm));
+    const eligible = routes.filter(route => !route.access?.externalKm);
+    // Prefer the loop with less retracing when two candidates overlap.
+    if (wantsLoop) eligible.sort((a, b) => loopOrder(a) - loopOrder(b));
+    return validateAndDeduplicateCandidateRoutes(eligible, targetDistanceKm);
+  };
 
   const [primary, supporting] = await Promise.allSettled([
-    generateOrsCandidateRoutes(...args, { deadlineAt: Math.min(deadlineAt, Date.now() + 6500) }),
+    generateOrsCandidateRoutes(...args, { deadlineAt: Math.min(deadlineAt, Date.now() + 6500), includeAccessFallback: true }),
     config.valhallaBaseUrl
-      ? generateValhallaCandidateRoutes(...args, { deadlineAt: Math.min(deadlineAt, Date.now() + 3800) })
+      ? generateValhallaCandidateRoutes(...args, { deadlineAt: Math.min(deadlineAt, Date.now() + 3800), includeAccessFallback: true })
       : Promise.resolve([]),
   ]);
   if (supporting.status === 'rejected' || (config.valhallaBaseUrl && supporting.value.length === 0)) {
@@ -248,25 +259,39 @@ export async function generateCandidateRoutes(
     // preference off, which is how out-and-back routes ended up in the results.
     if (closedLoopsNearTarget() < 3 && canRetryPrimary(primary) && Date.now() < deadlineAt) {
       const retry = await Promise.allSettled([generateOrsCandidateRoutes(activity, targetDistanceKm, preferences, startLocation, {
-        deadlineAt, seedOffset: 8, passId: 'loop-retry', calibrate: true,
+        deadlineAt, seedOffset: 8, passId: 'loop-retry', calibrate: true, includeAccessFallback: true,
       })]);
       if (retry[0].status === 'fulfilled') pool = buildPool([...pool, ...retry[0].value.map(route => prepare(route))]);
     }
     // Last resort so the person still gets something; these are flagged below.
-    if (!pool.length && canRetryPrimary(primary) && Date.now() < deadlineAt) {
+    if ((!pool.length || (accessFallbacks.length && !pool.some(route => isWithinAccessDistance(route, targetDistanceKm)))) &&
+        canRetryPrimary(primary) && Date.now() < deadlineAt) {
       const relaxed = await Promise.allSettled([generateOrsCandidateRoutes(activity, targetDistanceKm, { ...preferences, preferLoop: false }, startLocation, {
-        deadlineAt, seedOffset: 16, passId: 'fallback', calibrate: false,
+        deadlineAt, seedOffset: 16, passId: 'fallback', calibrate: false, includeAccessFallback: true,
       })]);
-      if (relaxed[0].status === 'fulfilled') pool = buildPool(relaxed[0].value.map(route => prepare(route)));
+      if (relaxed[0].status === 'fulfilled') pool = buildPool([...pool, ...relaxed[0].value.map(route => prepare(route))]);
     }
   } else {
     const accurateCount = pool.filter(route => route.features.distanceDeltaKm <= accuracyKm &&
       (!route.features.isLoop || (route.features.backtrackingRatio ?? 0) <= 0.04)).length;
     if (accurateCount < 3 && canRetryPrimary(primary) && Date.now() < deadlineAt) {
       const extra = await Promise.allSettled([generateOrsCandidateRoutes(activity, targetDistanceKm, { ...preferences, preferLoop: false }, startLocation, {
-        deadlineAt, seedOffset: 8, passId: 'fallback', calibrate: false,
+        deadlineAt, seedOffset: 8, passId: 'fallback', calibrate: false, includeAccessFallback: true,
       })]);
       if (extra[0].status === 'fulfilled') pool = buildPool([...pool, ...extra[0].value.map(route => prepare(route))]);
+    }
+  }
+
+  if (accessFallbacks.length) {
+    const close = pool.filter(route => isWithinAccessDistance(route, targetDistanceKm));
+    if (close.length) {
+      pool = close;
+    } else if (!pool.some(route => route.access?.startsInHome)) {
+      const eligible = validateAndDeduplicateCandidateRoutes(accessFallbacks
+        .sort((a, b) => a.access!.externalKm - b.access!.externalKm ||
+          a.features.distanceDeltaKm - b.features.distanceDeltaKm)
+        .map(route => ({ ...route, fallbackNote: ACCESS_FALLBACK_NOTE })), targetDistanceKm);
+      if (eligible.length) pool = eligible.slice(0, 1);
     }
   }
 

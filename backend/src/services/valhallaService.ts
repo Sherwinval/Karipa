@@ -3,6 +3,8 @@ import { RoutingServiceError } from './routingErrors.js';
 import { checkRoutingRateLimit, recordRoutingRateLimit } from './routingRateLimit.js';
 import { haversineDistanceKm, isValidGeometry, geometryDistanceKm } from './routingGeometry.js';
 import { assertSafeRoadMetadata } from './routeSafety.js';
+import { assessRouteAccess, rejectAccess, type AccessInterval, type RouteAccess } from './routeAccess.js';
+import { readValhallaAccess } from './valhallaAccess.js';
 const MAX_SUMMARY_GEOMETRY_DRIFT_RATIO = 0.15;
 
 function valhallaCosting(activity: string): 'pedestrian' | 'bicycle' {
@@ -89,7 +91,8 @@ export async function callValhalla(
   coordinates: [number, number][], // [lat, lon] pairs
   preferences: RoutePreferences,
   timeoutMs: number,
-): Promise<{ distanceMeters: number; durationSeconds: number; coordinates: [number, number][] } | null> {
+  includeAccessFallback = false,
+): Promise<{ distanceMeters: number; durationSeconds: number; coordinates: [number, number][]; access: RouteAccess } | null> {
   const baseUrl = process.env.VALHALLA_BASE_URL?.trim();
   if (!baseUrl) {
     throw new RoutingServiceError(
@@ -109,7 +112,8 @@ export async function callValhalla(
     return toValhallaLocation(coord, isEndpoint ? 'break' : 'through');
   });
 
-  const costingOptions: Record<string, number> = { use_highways: 0, use_tolls: 0 };
+  const costingOptions: Record<string, number> = { use_highways: 0, use_tolls: 0,
+    destination_only_penalty: 2800, alley_factor: 0.4, alley_penalty: 30, use_living_streets: 0.4 };
   if (preferences.avoidHills) costingOptions.use_hills = 0.2;
   if (costing === 'pedestrian' && preferences.preferSidewalks) {
     costingOptions.sidewalk_factor = 0.5;
@@ -124,9 +128,7 @@ export async function callValhalla(
   const requestBody = {
     locations,
     costing,
-    ...(Object.keys(costingOptions).length > 0 && {
-      costing_options: { [costing]: costingOptions },
-    }),
+    costing_options: { [costing]: costingOptions },
     units: 'kilometers',
     directions_type: 'maneuvers', // Highway/toll flags must be available for safety validation.
   };
@@ -232,9 +234,13 @@ export async function callValhalla(
 
   // Combine decoded shape from all legs (handles multi-leg responses)
   let allCoordinates: [number, number][] = [];
+  const intervals: AccessInterval[] = [];
   for (const leg of trip.legs) {
-    if (!leg.shape) continue;
+    if (!leg.shape) {
+      throw new RoutingServiceError('Valhalla returned a leg without geometry.', 502, 'INVALID_GEOMETRY', 'valhalla');
+    }
     const legCoords = decodeValhallaPolyline(leg.shape);
+    intervals.push(...readValhallaAccess(leg, activity, Math.max(0, allCoordinates.length - 1), legCoords.length - 1));
     if (allCoordinates.length > 0 && legCoords.length > 0) {
       if (haversineDistanceKm(allCoordinates[allCoordinates.length - 1], legCoords[0]) > 0.02) {
         throw new RoutingServiceError('Valhalla returned disconnected route legs.', 502, 'INVALID_GEOMETRY');
@@ -291,10 +297,13 @@ export async function callValhalla(
     );
   }
 
+  const access = assessRouteAccess(allCoordinates, intervals, 'valhalla');
+  if (access.externalKm && !includeAccessFallback) rejectAccess('valhalla');
   return {
     distanceMeters: Math.round(distanceKm * 1000),
     durationSeconds: Math.round(durationSeconds),
     coordinates: allCoordinates,
+    access,
   };
 }
 

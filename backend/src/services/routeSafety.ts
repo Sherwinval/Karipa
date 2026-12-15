@@ -2,7 +2,7 @@ import { RoutingServiceError } from './routingErrors.js';
 
 /** Small snap distances prevent distant interchange lanes from becoming waypoints. */
 export function routeSnapRadius(targetKm: number): number {
-  return targetKm <= 10 ? 45 : targetKm <= 25 ? 60 : 120;
+  return targetKm <= 10 ? 45 : targetKm <= 25 ? 60 : 100;
 }
 
 const forbiddenName = /\b(motorway(?:[_ -]link)?|expressway|freeway|tollway|toll|skyway|NLEX|SLEX|SCTEX|TPLEX|CAVITEX|CALAX|NAIAX|MCX)\b/i;
@@ -27,9 +27,7 @@ export function hasForbiddenOrsExtras(extras: unknown): boolean {
   if (!extras || typeof extras !== 'object') return false;
   const data = extras as Record<string, unknown>;
   return extraHasValue(data.waycategory, value => (value & 3) !== 0) ||
-    extraHasValue(data.tollways, value => value !== 0) ||
-    // Permissive access (32) is legal; other access restrictions are unsuitable.
-    extraHasValue(data.roadaccessrestrictions, value => (value & ~32) !== 0);
+    extraHasValue(data.tollways, value => value !== 0);
 }
 
 /** Inspect structured road attributes, including snapped locations and every leg/maneuver. */

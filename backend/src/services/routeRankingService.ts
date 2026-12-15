@@ -15,6 +15,7 @@ import {
 } from './groqService.js';
 import { ROUTE_COMPARISON_TIMEOUT_MS, validateRouteComparison } from './groqComparison.js';
 import { rankDeterministically } from './routeRankingFallback.js';
+import { accessDistanceWindowKm } from './routeAccess.js';
 
 export interface RankedRoute extends CandidateRoute {
   targetDistanceKm: number;
@@ -50,11 +51,18 @@ export async function rankCandidateRoutes(
 ): Promise<RankedRoute[]> {
   if (!Number.isFinite(targetDistanceKm) || targetDistanceKm <= 0) return [];
   // Safety validation always precedes both AI and deterministic ranking, independent of preferences.
-  const validatedRoutes = validateAndDeduplicateCandidateRoutes(routes, targetDistanceKm).slice(0, 5);
+  const cleanRoutes = validateAndDeduplicateCandidateRoutes(
+    routes.filter(route => !route?.access?.externalKm), targetDistanceKm,
+  );
+  const validatedFallbacks = cleanRoutes.some(route => route.access?.startsInHome ||
+    route.features.distanceDeltaKm <= accessDistanceWindowKm() + 1e-9) ? [] : validateAndDeduplicateCandidateRoutes(
+    routes.filter(route => route?.access?.externalKm), targetDistanceKm,
+  );
+  const validatedRoutes = (validatedFallbacks.length ? validatedFallbacks.slice(0, 1) : cleanRoutes).slice(0, 5);
   if (validatedRoutes.length === 0) return [];
 
   const rankingEnabled = process.env.AI_ROUTE_RANKING_ENABLED?.trim().toLowerCase() !== 'false';
-  if (rankingEnabled && (aiRanker !== evaluateRouteCandidates || isGroqEnabled())) {
+  if (!validatedFallbacks.length && rankingEnabled && (aiRanker !== evaluateRouteCandidates || isGroqEnabled())) {
     try {
       const candidates = validatedRoutes.map(route => ({
         id: route.id,

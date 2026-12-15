@@ -44,7 +44,7 @@ describe('ORS configuration and payloads', () => {
         const body = buildOrsDirectionsRequest(activity, target, { avoidMajorRoads, avoidHills: true }, start, 1, [121, 14.6]);
         expect(body.extra_info).toEqual(['waycategory', 'tollways', 'roadaccessrestrictions']);
         expect(body.options.avoid_features).toEqual(['steps']);
-        expect(body.radiuses).toEqual(Array(body.coordinates.length).fill(target <= 10 ? 45 : target <= 25 ? 60 : 120));
+        expect(body.radiuses).toEqual(Array(body.coordinates.length).fill(target <= 10 ? 45 : target <= 25 ? 60 : 100));
       }
     }
   });
@@ -88,7 +88,7 @@ describe('ORS candidate generation', () => {
       { tollways: { values: [[0, 1, 1]] } },
       { waycategory: { summary: [{ value: 3, distance: 10 }] } },
       { roadaccessrestrictions: { values: [[0, 1, 1]] } },
-      { roadaccessrestrictions: { values: [[0, 1, 16]] } },
+      { waycategory: { values: [[0, 4, 0]] }, roadaccessrestrictions: { values: [[1, 2, 16]] } },
     ];
     for (const extras of cases) {
       const payload = await orsResponse().json();
@@ -106,6 +106,27 @@ describe('ORS candidate generation', () => {
     };
     expect(parseRoute(payload, 'running', 7.5, { avoidMajorRoads: false }, start, 'safe', true).id).toBe('safe');
   });
+
+  it.each([
+    { values: [[0, 1, 16], [3, 4, 4]] },
+    { values: [[0, 4, 16]] },
+  ])('accepts contiguous home-subdivision access $values', async ({ values }) => {
+    const payload = await orsResponse().json();
+    payload.features[0].properties.extras.roadaccessrestrictions = { values };
+    expect(parseRoute(payload, 'running', 7.5, {}, start, 'home', true).access)
+      .toEqual({ startsInHome: true, externalKm: 0 });
+  });
+
+  it.each([[[0, 1, 16], [2, 3, 4]], [[0, 4, 17]], [[0, 4, 64]], [[0, 4, 2]]].map(values => ({ values })))(
+    'rejects disconnected subdivisions and hard restrictions $values', async ({ values }) => {
+      const payload = await orsResponse().json();
+      payload.features[0].properties.extras = {
+        waycategory: { values: [[0, 4, 0]] }, roadaccessrestrictions: { values },
+      };
+      expect(() => parseRoute(payload, 'cycling', 7.5, {}, start, 'blocked', true))
+        .toThrowError(expect.objectContaining({ providerStatus: 'UNSAFE_ROAD' }));
+    },
+  );
 
   it.each([undefined, [], [[0, 1, 0]], [[1, 4, 0]], [[0, 2, 0], [3, 4, 0]]])('rejects absent or incomplete safety coverage: %j', async values => {
     const payload = await orsResponse().json();

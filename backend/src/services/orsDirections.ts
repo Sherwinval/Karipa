@@ -6,6 +6,8 @@ import { checkRoutingRateLimit, recordRoutingRateLimit } from './routingRateLimi
 import { geometryDistanceKm, haversineDistanceKm, isValidGeometry } from './routingGeometry.js';
 import type { CandidateRoute, RoutePreferences, StartLocation } from './routingService.js';
 import { assertSafeRoadMetadata, requireOrsSafetyCoverage, routeSnapRadius } from './routeSafety.js';
+import { assessRouteAccess, rejectAccess, type AccessInterval } from './routeAccess.js';
+import { readOrsAccess } from './orsAccess.js';
 
 export type Coordinate = [number, number]; // [longitude, latitude]
 type Profile = 'foot-walking' | 'cycling-regular';
@@ -100,7 +102,8 @@ export async function requestDirections(activity: string, body: OrsDirectionsReq
 export function parseRoute(
   payload: unknown, activity: string, target: number, preferences: RoutePreferences,
   start: StartLocation, id: string, isLoop: boolean, note?: string, end?: Coordinate,
-): CandidateRoute {
+  accessMode?: 'fallback' | 'leg',
+): CandidateRoute & { accessIntervals: AccessInterval[] } {
   assertSafeRoadMetadata(payload, 'ors');
   const feature = (payload as { features?: { geometry?: { type?: string; coordinates?: unknown }; properties?: { summary?: { distance?: number; duration?: number } } }[] })?.features?.[0];
   const coordinates = feature?.geometry?.coordinates;
@@ -118,7 +121,10 @@ export function parseRoute(
       Math.abs(geometryDistanceKm(coordinates) - distance / 1000) / (distance / 1000) > 0.15) {
     throw new RoutingServiceError('OpenRouteService geometry does not match the requested start or reported distance.', 502, 'INVALID_GEOMETRY', 'ors');
   }
+  const accessIntervals = readOrsAccess(feature.properties, coordinates.length - 1);
   requireOrsSafetyCoverage(feature.properties, coordinates.length - 1);
+  const access = accessMode === 'leg' ? undefined : assessRouteAccess(coordinates, accessIntervals, 'ors');
+  if (access?.externalKm && accessMode !== 'fallback') rejectAccess('ors');
   const notes = [note];
   if (preferences.avoidMajorRoads) notes.push('Major-road avoidance cannot be guaranteed for this activity profile.');
   if (preferences.preferSidewalks) notes.push('Sidewalk availability could not be verified.');
@@ -127,6 +133,7 @@ export function parseRoute(
   return {
     id, name: isLoop ? 'Loop route' : 'Out-and-back route',
     provider: 'ors', activityType: activity, generationNote: notes.filter(Boolean).join(' ') || undefined,
+    access, accessIntervals,
     distanceKm: distance / 1000, distanceMeters: distance, durationSeconds: Math.round(duration),
     geometry: { type: 'LineString', coordinates },
     features: { distanceDeltaKm: Math.abs(distance / 1000 - target), isLoop, roadTypes: [],

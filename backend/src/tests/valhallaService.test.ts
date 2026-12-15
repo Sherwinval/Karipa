@@ -14,9 +14,12 @@ it.each(['walking', 'jogging', 'running', 'cycling'])('always avoids highways an
     const body = JSON.parse(String(init?.body));
     const costing = activity === 'cycling' ? 'bicycle' : 'pedestrian';
     expect(body.costing).toBe(costing);
-    expect(body.costing_options[costing]).toMatchObject({ use_highways: 0, use_tolls: 0 });
+    expect(body.costing_options[costing]).toMatchObject({
+      use_highways: 0, use_tolls: 0, destination_only_penalty: 2800, alley_factor: 0.4, use_living_streets: 0.4,
+    });
     expect(body.directions_type).toBe('maneuvers');
     expect(body.locations).toHaveLength(3);
+    expect(body.locations[1].type).toBe('through');
     for (const location of body.locations) {
       expect(location).toMatchObject({ radius: 45, search_cutoff: 45,
         search_filter: { max_road_class: 'trunk', exclude_toll: true, exclude_ramp: true } });
@@ -179,11 +182,31 @@ it('uses bicycle preference controls only for cycling', async () => {
   const fetchMock = vi.fn(async (_input: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body));
     expect(body.costing).toBe('bicycle');
-    expect(body.costing_options.bicycle).toEqual({ use_highways: 0, use_tolls: 0, use_hills: 0.2, use_roads: 0.2 });
+    expect(body.costing_options.bicycle).toMatchObject({ use_highways: 0, use_tolls: 0, use_hills: 0.2, use_roads: 0.2 });
     return mockRouteResponse(5, 14.5995, 120.9842);
   });
   vi.stubGlobal('fetch', fetchMock);
   await routeValhalla('cycling', 5, { avoidHills: true, avoidMajorRoads: true,
     preferSidewalks: true, preferCyclingInfrastructure: true }, { latitude: 14.5995, longitude: 120.9842 });
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it.each(['walking', 'cycling'])('checks shape-indexed gates and access for %s', async activity => {
+  const start = { latitude: 14.5995, longitude: 120.9842 };
+  const gate = { gate: true, begin_shape_index: 3, end_shape_index: 4 };
+  const outbound = { destination_only: true, begin_shape_index: 0, end_shape_index: 1 };
+  const middle = { private_access: true, begin_shape_index: 2, end_shape_index: 3 };
+  const useManeuvers = (maneuvers: object[]) => vi.stubGlobal('fetch', vi.fn(async () => {
+    const payload = await mockRouteResponse(5, start.latitude, start.longitude).json();
+    payload.trip.legs[0].maneuvers = maneuvers;
+    return new Response(JSON.stringify(payload));
+  }));
+  useManeuvers([outbound, gate]);
+  await expect(routeValhalla(activity, 5, {}, start)).resolves.toMatchObject({
+    access: { startsInHome: true, externalKm: 0 },
+  });
+  for (const maneuvers of [[middle], [gate], [outbound, middle], [{ ...outbound, access: 'no' }]]) {
+    useManeuvers(maneuvers);
+    await expect(routeValhalla(activity, 5, {}, start)).rejects.toMatchObject({ providerStatus: 'UNSAFE_ROAD' });
+  }
 });

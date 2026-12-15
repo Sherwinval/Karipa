@@ -40,6 +40,22 @@ function network(illegalReverse = false) {
 }
 
 describe('ORS exact-distance directional routes', () => {
+  it('uses the original start pin to evaluate both directions of a home-subdivision route', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+      const [from, to] = JSON.parse(String(init?.body)).coordinates as Coordinate[];
+      const outbound = haversineDistanceKm(origin, from) < 1e-8;
+      const homeEdge: Coordinate = [(from[0] + to[0]) * 0.1, (from[1] + to[1]) * 0.1];
+      const payload = await response([from, homeEdge, to]).json();
+      payload.features[0].properties.extras.roadaccessrestrictions = {
+        values: [outbound ? [0, 1, 16] : [1, 2, 16]],
+      };
+      return new Response(JSON.stringify(payload));
+    }));
+    const routes = await generateOrsCandidateRoutes('cycling', 5, {}, start, { calibrate: false });
+    expect(routes).toHaveLength(4);
+    expect(routes.every(route => route.access?.startsInHome && !route.fallbackNote)).toBe(true);
+  });
+
   it('rejects a safe outbound route when its return uses a tollway', async () => {
     vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));

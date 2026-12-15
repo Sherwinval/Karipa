@@ -79,6 +79,7 @@ export function rankDeterministically(
       reasons.push('Cycling infrastructure available');
     }
     if (item.route.generationNote) reasons.push(item.route.generationNote);
+    if (item.route.fallbackNote) reasons.push(item.route.fallbackNote);
     if (index === 0 && distanceInsight) reasons.push(distanceInsight);
 
     const suitability = item.score >= 85

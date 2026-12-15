@@ -54,7 +54,7 @@ function network(mode: 'ok' | 'offline' | 'timeout' | 'body-timeout' | 'empty' |
       let coordinates: Coordinate[];
       if (body.options.round_trip) {
         const seed = body.options.round_trip.seed;
-        coordinates = loop(5, duplicatePrimary ? 0 : (seed - 1) * 90);
+        coordinates = loop(5, duplicatePrimary && seed <= 8 ? 0 : (seed - 1) * 90);
       } else {
         coordinates = body.coordinates;
       }
@@ -72,7 +72,7 @@ function network(mode: 'ok' | 'offline' | 'timeout' | 'body-timeout' | 'empty' |
       if (typeof mode === 'number') return new Response('busy', { status: mode });
       if (mode === 'empty') return new Response(JSON.stringify({ trip: { legs: [] } }));
       const body = JSON.parse(String(init?.body));
-      expect(body.costing_options.pedestrian).toEqual({ use_highways: 0, use_tolls: 0, use_hills: 0.2, sidewalk_factor: 0.5 });
+      expect(body.costing_options.pedestrian).toMatchObject({ use_highways: 0, use_tolls: 0, use_hills: 0.2, sidewalk_factor: 0.5 });
       const coordinates = loop(5.1, 45 + calls.valhalla * 20);
       return new Response(JSON.stringify({ trip: { legs: [{ shape: encode(coordinates), maneuvers: [{ toll: false, highway: false }] }],
         summary: { length: geometryDistanceKm(coordinates), time: 3700 } } }));
@@ -100,6 +100,45 @@ function network(mode: 'ok' | 'offline' | 'timeout' | 'body-timeout' | 'empty' |
 const preferences = { preferLoop: true, preferSidewalks: true, avoidHills: true };
 
 describe('dual-engine route generation and comparison', () => {
+  it.each([false, true])('uses the warned access fallback only when all searched directions are gated (%s)', async allGated => {
+    vi.stubEnv('VALHALLA_BASE_URL', '');
+    vi.stubEnv('AI_ROUTE_RANKING_ENABLED', 'false');
+    vi.stubEnv('ROUTE_MAX_DISTANCE_DEVIATION_KM', '0.5');
+    const seeds: number[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_input: unknown, init?: RequestInit) => {
+      const trip = JSON.parse(String(init?.body)).options.round_trip;
+      if (!trip) return new Response(null, { status: 404 });
+      seeds.push(trip.seed);
+      const coordinates = loop(5, (trip.seed - 1) * 45);
+      const privateIntervals = allGated || trip.seed < 5
+        ? [[1, trip.seed === 1 ? 2 : 3, 16]] : [[0, 4, 0]];
+      return new Response(JSON.stringify({ features: [{
+        geometry: { type: 'LineString', coordinates },
+        properties: { summary: { distance: 5000, duration: 3000 },
+          extras: { waycategory: { values: [[0, 4, 0]] }, roadaccessrestrictions: { values: privateIntervals } } },
+      }] }));
+    }));
+    const app = express();
+    app.use(express.json());
+    app.use('/api/routes', routeRouter);
+    const result = await request(app).post('/api/routes/generate').send({
+      activity: 'walking', targetDistanceKm: 5, preferences: { preferLoop: true }, startLocation: start,
+    });
+    expect(result.status).toBe(200);
+    expect(seeds).toContain(8);
+    expect(result.body.routes.every((route: { distanceKm: number }) => Math.abs(route.distanceKm - 5) <= 0.5)).toBe(true);
+    if (allGated) {
+      expect(seeds).toContain(16);
+      expect(result.body.routes).toHaveLength(1);
+      expect(result.body.routes[0].id).toMatch(/-1$/);
+      expect(result.body.routes[0].fallbackNote).toContain('may require permission');
+      expect(result.body.meta.fallbackNotes).toContain(result.body.routes[0].fallbackNote);
+    } else {
+      expect(result.body.routes.length).toBeGreaterThanOrEqual(3);
+      expect(result.body.routes.every((route: { fallbackNote?: string }) => !route.fallbackNote)).toBe(true);
+    }
+  });
+
   it('compares both engines through Groq with measured traits and notes', async () => {
     const calls = network();
     const candidates = await generateCandidateRoutes('running', 5, preferences, start);
@@ -138,7 +177,7 @@ describe('dual-engine route generation and comparison', () => {
     const routes = await generateCandidateRoutes('walking', 5, preferences, start);
     expect(calls.ors).toBeGreaterThan(8);
     expect(routes.length).toBeGreaterThanOrEqual(3);
-    expect(routes.some(route => route.id.startsWith('ors-fallback-'))).toBe(true);
+    expect(routes.some(route => route.id.startsWith('ors-loop-retry-'))).toBe(true);
     expect(new Set(routes.map(route => JSON.stringify(route.geometry))).size).toBe(routes.length);
   });
 

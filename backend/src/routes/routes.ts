@@ -9,7 +9,6 @@ import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.js';
 import {
   generateCandidateRoutes,
   getMaximumDistanceDeviationKm,
-  validateAndDeduplicateCandidateRoutes,
   RoutingServiceError,
   type RoutePreferences,
 } from '../services/routingService.js';
@@ -124,14 +123,11 @@ routeRouter.post('/generate', async (req, res) => {
     logStage('candidate_generation');
 
     const maximumDistanceDeviationKm = getMaximumDistanceDeviationKm(targetDistanceKm);
-    // Expressways and tollways are forbidden even when major-road avoidance is disabled.
-    const validCandidates = validateAndDeduplicateCandidateRoutes(candidates, targetDistanceKm);
-    logStage('validation');
     const rankedRoutes = await rankCandidateRoutes(
       activity,
       targetDistanceKm,
       effectivePreferences,
-      validCandidates,
+      candidates,
       undefined,
       additionalNotes,
       { userPreferences: preferences, parsedPreferences },
@@ -162,7 +158,8 @@ routeRouter.post('/generate', async (req, res) => {
         maximumDistanceDeviationKm,
         fallbackDistanceDeviationKm: getMaximumDistanceDeviationKm(targetDistanceKm, true),
         closeCandidateAvailable: rankedRoutes.some((route) => route.absoluteDistanceDeviationKm <= maximumDistanceDeviationKm),
-        fallbackNotes: [...new Set(rankedRoutes.flatMap((route) => route.generationNote ? [route.generationNote] : []))],
+        fallbackNotes: [...new Set(rankedRoutes.flatMap(route =>
+          [route.fallbackNote, route.generationNote].filter((note): note is string => Boolean(note))))],
         distanceInsight: rankedRoutes[0].distanceInsight,
         comparisonInsight: rankedRoutes[0].comparisonInsight,
         overallInsight: rankedRoutes[0].overallInsight,
