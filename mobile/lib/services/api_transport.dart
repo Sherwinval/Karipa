@@ -12,6 +12,18 @@ class ApiTransport {
     return token == null || token.isEmpty ? null : token;
   }
 
+  static String? accountId(String token) {
+    final parts = token.split('.');
+    if (parts.length != 3) return null;
+    try {
+      final claims = jsonDecode(
+          utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+      return claims is Map ? claims['sub']?.toString() : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
   static Map<String, String> headers(String? token) {
     final headers = <String, String>{
       'Content-Type': 'application/json',

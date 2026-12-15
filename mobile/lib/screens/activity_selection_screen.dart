@@ -31,7 +31,9 @@ class _ActivitySelectionScreenState extends State<ActivitySelectionScreen> {
 
   Future<void> _continue() async {
     if (_isNavigating ||
-        !_activities.any((item) => item.id == _selectedCategory)) return;
+        !_activities.any((item) => item.id == _selectedCategory)) {
+      return;
+    }
     setState(() {
       _isNavigating = true;
       _navigationError = null;
@@ -47,9 +49,10 @@ class _ActivitySelectionScreenState extends State<ActivitySelectionScreen> {
         });
       }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         setState(() => _navigationError =
             'Could not open the next screen. Please try again.');
+      }
     } finally {
       if (mounted) setState(() => _isNavigating = false);
     }

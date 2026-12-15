@@ -8,6 +8,8 @@ import '../config/api_config.dart';
 import '../models/route_model.dart';
 import '../models/activity_model.dart';
 import 'api_transport.dart';
+import 'activity_upload.dart';
+import 'device_connectivity.dart';
 import 'profile_api.dart';
 
 class AuthenticationRequiredException extends SessionExpiredException {
@@ -21,6 +23,12 @@ class ApiService {
   /// Successful server-side saves/deletes invalidate weekly leaderboard data.
   static final activityRevision = ValueNotifier<int>(0);
   static const _localActivitiesKey = 'guestActivities';
+
+  static void _activityChanged() => activityRevision.value++;
+  static Future<void> syncPendingActivities() =>
+      ActivityUpload.sync(_activityChanged);
+  static Future<List<ActivityModel>> getPendingActivities() =>
+      ActivityUpload.pendingActivities();
 
   static String get baseUrl => ApiConfig.baseUrl;
 
@@ -43,6 +51,9 @@ class ApiService {
     required double longitude,
     String? additionalNotes,
   }) async {
+    if (await DeviceConnectivity.isOffline()) {
+      throw Exception(DeviceConnectivity.offlineRouteMessage);
+    }
     late final http.Response response;
     try {
       response = await ApiConfig.send(
@@ -175,6 +186,7 @@ class ApiService {
   static Future<List<ActivityModel>> getActivities() async {
     final token = await ApiTransport.getToken();
     if (token == null || token.isEmpty) return _getLocalActivities();
+    if (await DeviceConnectivity.isOffline()) return getPendingActivities();
 
     final response = await ApiConfig.sendAuthenticated(
       '/activities',
@@ -298,106 +310,47 @@ class ApiService {
     required DateTime startedAt,
     required DateTime completedAt,
     List<Map<String, dynamic>>? gpsData,
+    List<Map<String, int>> timePerKm = const [],
   }) async {
-    final token = await ApiTransport.getToken();
-    if (token == null || token.isEmpty) {
-      final prefs = await SharedPreferences.getInstance();
-      final activities = prefs.getStringList(_localActivitiesKey) ?? [];
-      final localId = 'local-$idempotencyKey';
-      if (activities.any((activity) =>
-          (jsonDecode(activity) as Map<String, dynamic>)['id'] == localId)) {
-        return {'success': true, 'localOnly': true};
-      }
-      final localActivity = <String, dynamic>{
-        'id': localId,
-        'userId': '',
-        'activityType': activityType.toLowerCase(),
-        'recordingMode': recordingMode,
-        'distanceKm': distanceMeters / 1000,
-        'durationSeconds': durationSeconds,
-        'activeDurationSeconds': durationSeconds,
-        'totalElapsedSeconds': totalElapsedSeconds ?? durationSeconds,
-        'targetDistanceKm':
-            targetDistanceMeters == null ? null : targetDistanceMeters / 1000,
-        'routeData': routeData,
-        'averagePaceMinPerKm': averagePaceSecondsPerKm == null
-            ? null
-            : averagePaceSecondsPerKm / 60,
-        'averageSpeedKmh': averageSpeedKmh,
-        'calories': calories,
-        'calorieMetCode': calorieMetCode,
-        'calorieMetValue': calorieMetValue,
-        'calorieWeightKg': calorieWeightKg,
-        'calorieDurationMinutes': calorieDurationMinutes,
-        'calorieMethodVersion': calorieMethodVersion,
-        'idempotencyKey': idempotencyKey,
-        'startedAt': startedAt.toUtc().toIso8601String(),
-        'completedAt': completedAt.toUtc().toIso8601String(),
-        'gpsData': gpsData ?? [],
-      };
-      activities.add(jsonEncode(localActivity));
-      await prefs.setStringList(_localActivitiesKey, activities);
-      return {'success': true, 'localOnly': true};
-    }
-
-    final response = await ApiConfig.sendAuthenticated(
-      '/activities',
-      (uri, requestToken) => http.post(
-        uri,
-        headers: ApiTransport.headers(requestToken),
-        body: jsonEncode({
-          'activityType': activityType.toLowerCase(),
-          'recordingMode': recordingMode,
-          'distanceMeters': distanceMeters,
-          'durationSeconds': durationSeconds,
-          'activeDurationSeconds': durationSeconds,
-          'totalElapsedSeconds': totalElapsedSeconds ?? durationSeconds,
-          'targetDistanceMeters': targetDistanceMeters,
-          'averagePaceSecondsPerKm': averagePaceSecondsPerKm,
-          'averageSpeedKmh': averageSpeedKmh,
-          'calories': calories,
-          'calorieMetCode': calorieMetCode,
-          'calorieMetValue': calorieMetValue,
-          'calorieWeightKg': calorieWeightKg,
-          'calorieDurationMinutes': calorieDurationMinutes,
-          'calorieMethodVersion': calorieMethodVersion,
-          'idempotencyKey': idempotencyKey,
-          'startedAt': startedAt.toUtc().toIso8601String(),
-          'completedAt': completedAt.toUtc().toIso8601String(),
-          'gpsData': gpsData,
-          'routeData': routeData,
-        }),
-      ),
-      timeout: const Duration(seconds: 30),
-      token: token,
-    );
-
-    if (response.statusCode == 201 || response.statusCode == 200) {
-      try {
-        final data = jsonDecode(response.body);
-        if (data is Map && data['success'] == true && data['activity'] is Map) {
-          activityRevision.value++;
-          return {
-            'success': true,
-            'activity': data['activity'],
-            'alreadySaved': data['alreadySaved'] == true
-          };
-        }
-      } on FormatException {
-        return {
-          'success': false,
-          'message': 'The server returned an invalid save confirmation.',
-        };
-      }
-      return {
-        'success': false,
-        'message': 'The server did not confirm that the activity was saved.',
-      };
-    }
-    return {
-      'success': false,
-      'message':
-          ApiTransport.responseMessage(response, 'Failed to save activity'),
+    final payload = <String, dynamic>{
+      'activityType': activityType.toLowerCase(),
+      'recordingMode': recordingMode,
+      'distanceMeters': distanceMeters,
+      'durationSeconds': durationSeconds,
+      'activeDurationSeconds': durationSeconds,
+      'totalElapsedSeconds': totalElapsedSeconds ?? durationSeconds,
+      'targetDistanceMeters': targetDistanceMeters,
+      'averagePaceSecondsPerKm': averagePaceSecondsPerKm,
+      'averageSpeedKmh': averageSpeedKmh,
+      'calories': calories,
+      'calorieMetCode': calorieMetCode,
+      'calorieMetValue': calorieMetValue,
+      'calorieWeightKg': calorieWeightKg,
+      'calorieDurationMinutes': calorieDurationMinutes,
+      'calorieMethodVersion': calorieMethodVersion,
+      'idempotencyKey': idempotencyKey,
+      'startedAt': startedAt.toUtc().toIso8601String(),
+      'completedAt': completedAt.toUtc().toIso8601String(),
+      'gpsData': gpsData ?? [],
+      'routeData': routeData,
+      'timePerKm': timePerKm,
     };
+
+    final token = await ApiTransport.getToken();
+    if (token != null && token.isNotEmpty) {
+      return ActivityUpload.save(payload, token, _activityChanged);
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final activities = prefs.getStringList(_localActivitiesKey) ?? [];
+    final localId = 'local-$idempotencyKey';
+    if (!activities.any((activity) =>
+        (jsonDecode(activity) as Map<String, dynamic>)['id'] == localId)) {
+      activities
+          .add(jsonEncode(ActivityUpload.localActivity(payload, id: localId)));
+      if (!await prefs.setStringList(_localActivitiesKey, activities)) {
+        throw StateError('Could not save the activity on this device.');
+      }
+    }
+    return {'success': true, 'localOnly': true};
   }
 }

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import '../theme/design_tokens.dart';
+import '../services/device_connectivity.dart';
 import '../services/location_service.dart';
 import '../services/api_service.dart';
 import '../utils/planning_duration.dart';
@@ -156,6 +157,10 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
     });
 
     try {
+      if (await DeviceConnectivity.isOffline()) {
+        throw Exception(DeviceConnectivity.offlineRouteMessage);
+      }
+      if (!mounted) return;
       // 1. Acquire real GPS Location
       final permissionStatus =
           await LocationService.checkAndRequestPermission();

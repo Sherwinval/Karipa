@@ -3,6 +3,7 @@ import '../theme/design_tokens.dart';
 import '../widgets/karipa_logo.dart';
 import 'package:provider/provider.dart';
 import '../services/auth_service.dart';
+import '../services/active_recording_draft_store.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -36,7 +37,20 @@ class _SplashScreenState extends State<SplashScreen>
     if (!mounted) return;
 
     if (auth.isAuthenticated || auth.isGuest) {
-      Navigator.pushReplacementNamed(context, '/home');
+      final draft = await ActiveRecordingDraftStore(auth.recordingOwner).load();
+      if (!mounted) return;
+      final navigator = Navigator.of(context);
+      if (draft == null) {
+        navigator.pushReplacementNamed('/home');
+      } else {
+        navigator.pushReplacementNamed('/active_tracking', arguments: {
+          'draft': draft,
+          'route': draft.route,
+          'activity': draft.activityType,
+          'recordingMode':
+              draft.recordingMode == 'free' ? 'free_recording' : 'plan_route',
+        });
+      }
     } else {
       Navigator.pushReplacementNamed(context, '/login');
     }

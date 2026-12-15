@@ -45,6 +45,8 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
               controller: _trackingScrollController,
               slivers: [
                 SliverToBoxAdapter(child: _buildGpsStatus(context)),
+                if (_draftError case final error?)
+                  SliverToBoxAdapter(child: Text(error)),
                 SliverToBoxAdapter(
                     child: !_showStats && _hasStarted && _progress != null
                         ? Padding(
@@ -163,11 +165,7 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
             style: Theme.of(context).textTheme.bodyMedium),
       );
     }
-    final message = _locationMessage ==
-                _ActiveTrackingScreenState._backgroundPauseMessage &&
-            !_isPaused
-        ? null
-        : _locationMessage;
+    final message = _locationMessage;
     final waiting =
         message == _ActiveTrackingScreenState._inaccurateFixMessage ||
             message == _ActiveTrackingScreenState._staleFixMessage ||
@@ -175,10 +173,6 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
     if (!waiting && message == null) return const SizedBox.shrink();
 
     final (title, summary) = switch (message) {
-      _ActiveTrackingScreenState._backgroundPauseMessage => (
-          'Recording paused in the background',
-          'Resume when Karipa is open.',
-        ),
       _ActiveTrackingScreenState._staleFixMessage => (
           'Waiting for accurate GPS',
           'Distance updates when GPS fixes resume.'
@@ -274,9 +268,7 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
     }
     final calorieResult = _calorieResult;
     final calories = calorieResult.estimate?.calories;
-    final calorieDetail = _profileWeightLoadFailed
-        ? 'Profile weight could not be loaded. Other activity metrics are unaffected.'
-        : calorieResult.unavailableReason;
+    final calorieDetail = calorieResult.unavailableReason;
     final about = _isFreeRecording
         ? 'Free Recording uses GPS observations only, without a predefined route or target distance.'
         : 'Navigation progress is estimated from GPS and the planned path. Recorded distance uses accepted GPS fixes.';
@@ -348,7 +340,7 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
                       '${paceAvailable ? '' : "$paceLabel needs at least 50 m of recorded distance and 5 seconds of active time.\n\n"}'
                       'Estimated gross calories use activity intensity (MET), weight and active time. MET category examples are provisional and await adviser review.'
                       '${calories == null && calorieDetail != null ? ' $calorieDetail' : ''}\n\n'
-                      'Leaving Karipa pauses recording. Resume manually when the app is open. Background tracking and offline synchronization are not supported.'),
+                      'On Android, recording continues when you switch apps or lock the screen. Tap Pause to stop recording temporarily. Signed-in workouts saved offline sync when you reconnect.'),
             ]));
   }
 }

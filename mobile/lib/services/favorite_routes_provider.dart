@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../models/route_model.dart';
 import 'auth_service.dart';
+import 'device_connectivity.dart';
 
 class FavoriteRoutesProvider extends ChangeNotifier {
   FavoriteRoutesProvider(this.auth, {http.Client? client})
@@ -31,6 +32,8 @@ class FavoriteRoutesProvider extends ChangeNotifier {
       ? '${auth.sessionGeneration}:${auth.email ?? auth.userId}'
       : 'guest';
   String? get _token => auth.isAuthenticated ? auth.token : null;
+  String get _storageKey =>
+      _token == null ? storageKey : 'favoriteRoutes.${auth.recordingOwner}';
 
   void _authChanged() {
     if (_session != _currentSession) unawaited(loadFavorites());
@@ -87,22 +90,25 @@ class FavoriteRoutesProvider extends ChangeNotifier {
     }
     _session = session;
     final token = _token;
+    final key = _storageKey;
     loading = true;
     error = null;
     notifyListeners();
     try {
-      final List<dynamic> rows;
-      if (token == null) {
-        final prefs = await SharedPreferences.getInstance();
-        rows = (prefs.getStringList(storageKey) ?? []).map(jsonDecode).toList();
-      } else {
-        rows = (await _request('GET', '/routes', token))['routes'] as List;
-      }
+      final prefs = await SharedPreferences.getInstance();
+      final cached = prefs.getStringList(key);
+      final offline = token == null || await DeviceConnectivity.isOffline();
       if (_disposed || version != _version) return;
-      _favorites = rows
-          .map((row) =>
-              PathRoute.fromJson(Map<String, dynamic>.from(row as Map)))
-          .toList();
+      if (cached != null) {
+        _favorites = _parseRoutes(cached.map(jsonDecode));
+        loading = false;
+        notifyListeners();
+      }
+      if (offline) return;
+      final rows = (await _request('GET', '/routes', token))['routes'] as List;
+      if (_disposed || version != _version) return;
+      _favorites = _parseRoutes(rows);
+      await _persistFavorites(key);
     } catch (e) {
       if (!_disposed && version == _version) error = e.toString();
     } finally {
@@ -113,10 +119,14 @@ class FavoriteRoutesProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _persistGuest() async {
+  List<PathRoute> _parseRoutes(Iterable<dynamic> rows) => rows
+      .map((row) => PathRoute.fromJson(Map<String, dynamic>.from(row as Map)))
+      .toList();
+
+  Future<void> _persistFavorites(String key) async {
     final rows = _favorites.map((r) => jsonEncode(r.toJson())).toList();
     final prefs = await SharedPreferences.getInstance();
-    if (!await prefs.setStringList(storageKey, rows)) {
+    if (!await prefs.setStringList(key, rows)) {
       throw Exception('Could not save favorites on this device');
     }
   }
@@ -129,12 +139,14 @@ class FavoriteRoutesProvider extends ChangeNotifier {
     final before = List<PathRoute>.of(_favorites);
     final version = ++_version;
     final token = _token;
+    final key = _storageKey;
     saving = true;
     error = null;
     optimistic();
     notifyListeners();
     try {
       await persist(token, version);
+      if (!_disposed && version == _version) await _persistFavorites(key);
     } catch (e) {
       if (!_disposed && version == _version) {
         _favorites = before;
@@ -156,7 +168,7 @@ class FavoriteRoutesProvider extends ChangeNotifier {
       throw ArgumentError('Route geometry is unavailable');
     }
     await _mutate(() => _favorites.insert(0, route), (token, version) async {
-      if (token == null) return _persistGuest();
+      if (token == null) return;
       final data = await _request('POST', '/routes', token, route.toJson());
       if (!_disposed && version == _version) {
         _favorites[0] =
@@ -168,7 +180,7 @@ class FavoriteRoutesProvider extends ChangeNotifier {
   Future<void> removeFavorite(String id) =>
       _mutate(() => _favorites.removeWhere((r) => r.id == id),
           (token, _) async {
-        if (token == null) return _persistGuest();
+        if (token == null) return;
         await _request('DELETE', '/routes/${Uri.encodeComponent(id)}', token);
       });
 
@@ -184,7 +196,7 @@ class FavoriteRoutesProvider extends ChangeNotifier {
               : r)
           .toList();
     }, (token, _) async {
-      if (token == null) return _persistGuest();
+      if (token == null) return;
       await _request(
           'PATCH', '/routes/${Uri.encodeComponent(id)}', token, {'name': name});
     });

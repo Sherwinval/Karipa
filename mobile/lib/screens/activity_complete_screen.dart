@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import '../models/route_model.dart';
 import '../services/api_service.dart';
+import '../services/active_recording_draft_store.dart';
 import '../services/unit_preferences.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/activity_confirmation_dialog.dart';
@@ -33,6 +34,8 @@ class ActivityCompleteScreen extends StatefulWidget {
   final List<LatLng> gpsPoints;
   final List<Map<String, dynamic>> gpsData;
   final String idempotencyKey;
+  final ActiveRecordingDraftStore? draftStore;
+  final List<Map<String, int>> timePerKm;
 
   ActivityCompleteScreen({
     super.key,
@@ -57,6 +60,8 @@ class ActivityCompleteScreen extends StatefulWidget {
     required this.gpsPoints,
     this.gpsData = const [],
     this.idempotencyKey = '',
+    this.draftStore,
+    this.timePerKm = const [],
   })  : totalElapsedSeconds = totalElapsedSeconds ?? durationSeconds,
         startedAt = startedAt ?? DateTime.now(),
         completedAt = completedAt ?? DateTime.now();
@@ -70,6 +75,7 @@ class _ActivityCompleteScreenState extends State<ActivityCompleteScreen> {
   bool _isSaving = false;
   bool _isSaved = false;
   bool _savedLocally = false;
+  bool _pendingSync = false;
   String? _saveError;
 
   bool get _isFreeRecording => widget.recordingMode == 'free_recording';
@@ -130,15 +136,18 @@ class _ActivityCompleteScreenState extends State<ActivityCompleteScreen> {
         startedAt: widget.startedAt,
         completedAt: widget.completedAt,
         gpsData: widget.gpsData,
+        timePerKm: widget.timePerKm,
       );
       if (result['success'] != true) {
         throw Exception(result['message'] ?? 'The activity was not saved.');
       }
+      await widget.draftStore?.clear(widget.idempotencyKey);
       if (!mounted) return;
       setState(() {
         _isSaving = false;
         _isSaved = true;
         _savedLocally = result['localOnly'] == true;
+        _pendingSync = result['pendingSync'] == true;
       });
       _revealActionFeedback();
     } catch (error) {
@@ -172,8 +181,19 @@ class _ActivityCompleteScreenState extends State<ActivityCompleteScreen> {
         destructive: true,
       ),
     );
-    if (discard == true && mounted) {
-      Navigator.pushNamedAndRemoveUntil(context, '/home', (route) => false);
+    if (discard != true || !mounted) return;
+    setState(() => _isSaving = true);
+    try {
+      await widget.draftStore?.clear(widget.idempotencyKey);
+      if (mounted) {
+        Navigator.pushNamedAndRemoveUntil(context, '/home', (route) => false);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not discard the recording.')),
+      );
     }
   }
 
@@ -204,6 +224,7 @@ class _ActivityCompleteScreenState extends State<ActivityCompleteScreen> {
                 saveError: _saveError,
                 isSaved: _isSaved,
                 savedLocally: _savedLocally,
+                pendingSync: _pendingSync,
                 isSaving: _isSaving,
                 onSave: _saveActivity,
                 onDiscard: _discardActivity,

@@ -9,6 +9,7 @@ class ActivitySaveActions extends StatelessWidget {
     required this.saveError,
     required this.isSaved,
     required this.savedLocally,
+    this.pendingSync = false,
     required this.isSaving,
     required this.onSave,
     required this.onDiscard,
@@ -18,6 +19,7 @@ class ActivitySaveActions extends StatelessWidget {
   final String? saveError;
   final bool isSaved;
   final bool savedLocally;
+  final bool pendingSync;
   final bool isSaving;
   final VoidCallback onSave;
   final VoidCallback onDiscard;
@@ -55,7 +57,11 @@ class ActivitySaveActions extends StatelessWidget {
           Semantics(
             liveRegion: true,
             child: Text(
-              savedLocally ? 'Saved on this device' : 'Saved to your account',
+              pendingSync
+                  ? 'Saved offline ? Will sync automatically when online'
+                  : savedLocally
+                      ? 'Saved on this device'
+                      : 'Saved to your account',
               style: theme.textTheme.titleMedium
                   ?.copyWith(color: KaripaColors.of(context).success),
             ),

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'active_recording_draft_store.dart';
 import 'api_service.dart';
 import 'api_transport.dart';
 import '../config/api_config.dart';
@@ -30,6 +31,9 @@ class AuthService extends ChangeNotifier implements ApiSession {
   @override
   String? get token => _device.token;
   String? get userId => _device.userId;
+  String get recordingOwner => isAuthenticated
+      ? 'account-${ApiTransport.accountId(token!) ?? userId ?? email}'
+      : 'guest';
   String? get name => _device.name;
   String? get email => _device.email;
   bool get isVerified => _device.isVerified;
@@ -155,7 +159,12 @@ class AuthService extends ChangeNotifier implements ApiSession {
   }
 
   Future<Map<String, dynamic>?> syncProfileUpdates() async {
-    if (_disposed || !isAuthenticated || _isSyncingProfile) return null;
+    if (_disposed ||
+        !isAuthenticated ||
+        _isSyncingProfile ||
+        ActiveRecordingDraftStore.isRecording.value) {
+      return null;
+    }
     final now = DateTime.now();
     final lastAttempt = _lastProfileSyncAttempt;
     if (lastAttempt != null &&

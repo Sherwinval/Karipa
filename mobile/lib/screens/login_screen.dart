@@ -140,8 +140,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 keyboardType: TextInputType.emailAddress,
                 validator: (v) {
                   if (v == null || v.trim().isEmpty) return 'Email is required';
-                  if (!v.contains('@') || !v.contains('.'))
+                  if (!v.contains('@') || !v.contains('.')) {
                     return 'Enter a valid email address';
+                  }
                   return null;
                 },
                 decoration: InputDecoration(
@@ -159,8 +160,9 @@ class _LoginScreenState extends State<LoginScreen> {
                 obscureText: _obscurePassword,
                 validator: (v) {
                   if (v == null || v.isEmpty) return 'Password is required';
-                  if (v.length < 8)
+                  if (v.length < 8) {
                     return 'Password must be at least 8 characters';
+                  }
                   return null;
                 },
                 decoration: InputDecoration(

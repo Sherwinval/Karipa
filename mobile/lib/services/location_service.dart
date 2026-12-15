@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -40,6 +43,13 @@ class RecordedPoint {
         speed: position.speed,
       );
 
+  factory RecordedPoint.fromJson(Map<String, dynamic> json) => RecordedPoint(
+        latitude: (json['latitude'] as num).toDouble(),
+        longitude: (json['longitude'] as num).toDouble(),
+        timestamp: DateTime.parse(json['timestamp'] as String),
+        accuracy: (json['accuracy'] as num).toDouble(),
+      );
+
   LatLng toLatLng() => LatLng(latitude, longitude);
 
   Map<String, dynamic> toJson() => {
@@ -67,6 +77,12 @@ class GpsSegmentDistance {
 }
 
 class LocationService {
+  static Future<void> requestWorkoutNotifications() async {
+    if (kIsWeb || !Platform.isAndroid) return;
+    const channel = MethodChannel('karipa/workout');
+    await channel.invokeMethod<void>('requestNotifications');
+  }
+
   static Future<LocationStatus> checkPermission() async {
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {
@@ -124,10 +140,22 @@ class LocationService {
 
   /// Creates a filtered position stream for live activity tracking
   static Stream<RecordedPoint> getTrackingStream() {
-    const locationSettings = LocationSettings(
-      accuracy: LocationAccuracy.bestForNavigation,
-      distanceFilter: 2,
-    );
+    final locationSettings = !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android
+        ? AndroidSettings(
+            accuracy: LocationAccuracy.bestForNavigation,
+            distanceFilter: 2,
+            foregroundNotificationConfig: const ForegroundNotificationConfig(
+              notificationTitle: 'Karipa',
+              notificationText: 'Recording active workout',
+              enableWakeLock: true,
+              setOngoing: true,
+            ),
+          )
+        : const LocationSettings(
+            accuracy: LocationAccuracy.bestForNavigation,
+            distanceFilter: 2,
+          );
 
     Position? previousPos;
 
@@ -138,6 +166,8 @@ class LocationService {
       if (age.isNegative || age > const Duration(seconds: 15)) {
         return false;
       }
+      // Report poor fixes without making them the reference for jump filtering.
+      if (pos.accuracy > 30) return true;
 
       // Filter out unrealistic GPS teleport jumps
       if (previousPos != null) {

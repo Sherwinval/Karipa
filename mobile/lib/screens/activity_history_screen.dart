@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../theme/design_tokens.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../services/device_connectivity.dart';
 import '../models/activity_model.dart';
 import 'package:provider/provider.dart';
 import '../services/unit_preferences.dart';
@@ -20,11 +21,19 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
   bool _wasActive = true;
   List<ActivityModel> _activities = [];
   String? _errorMessage;
+  int _request = 0;
 
   @override
   void initState() {
     super.initState();
+    ApiService.activityRevision.addListener(_fetchHistory);
     _fetchHistory();
+  }
+
+  @override
+  void dispose() {
+    ApiService.activityRevision.removeListener(_fetchHistory);
+    super.dispose();
   }
 
   @override
@@ -37,10 +46,31 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
   }
 
   Future<void> _fetchHistory() async {
-    setState(() => _isLoading = true);
+    final request = ++_request;
+    setState(() => _isLoading = _activities.isEmpty);
+    List<ActivityModel> pending = [];
     try {
-      final list = await ApiService.getActivities();
-      if (mounted) {
+      pending = await ApiService.getPendingActivities();
+      if (!mounted || request != _request) return;
+      if (pending.isNotEmpty) {
+        setState(() {
+          _activities = pending;
+          _errorMessage = null;
+          _isLoading = false;
+        });
+      }
+      if (pending.isNotEmpty && await DeviceConnectivity.isOffline()) return;
+      final saved = await ApiService.getActivities();
+      final list = [
+        ...saved,
+        ...pending.where((item) => !saved.any((savedItem) =>
+            savedItem.startedAt.millisecondsSinceEpoch ==
+                item.startedAt.millisecondsSinceEpoch &&
+            savedItem.completedAt.millisecondsSinceEpoch ==
+                item.completedAt.millisecondsSinceEpoch &&
+            savedItem.activityType == item.activityType)),
+      ]..sort((a, b) => b.completedAt.compareTo(a.completedAt));
+      if (mounted && request == _request) {
         setState(() {
           _activities = list;
           _errorMessage = null;
@@ -48,9 +78,11 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && request == _request) {
         setState(() {
-          _errorMessage = e.toString().replaceFirst('Exception: ', '');
+          if (pending.isEmpty) {
+            _errorMessage = e.toString().replaceFirst('Exception: ', '');
+          }
           _isLoading = false;
         });
       }
@@ -251,6 +283,14 @@ class _ActivityHistoryScreenState extends State<ActivityHistoryScreen> {
                                                         .onSurfaceVariant,
                                                     fontSize: 12),
                                               ),
+                                              if (item.id
+                                                  .startsWith('pending-'))
+                                                Text(
+                                                  'Pending sync',
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .labelSmall,
+                                                ),
                                               Text(
                                                 dateFormatted,
                                                 style: TextStyle(

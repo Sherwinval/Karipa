@@ -10,6 +10,7 @@ import 'navigation_puck_marker.dart';
 import 'navigation_top_banner.dart';
 import 'route_map_attribution.dart';
 import 'upcoming_turn_arrow_marker.dart';
+import 'workout_tile_provider.dart';
 
 class LiveNavigationMap extends StatefulWidget {
   const LiveNavigationMap({
@@ -40,6 +41,7 @@ class _LiveNavigationMapState extends State<LiveNavigationMap>
   final _controller = MapController();
   late final _camera = NavigationCamera(this, _controller);
   final _rotation = ValueNotifier(0.0);
+  final _tiles = WorkoutTileProvider();
   bool _ready = false;
 
   double get _heading => widget.heading ?? widget.progress?.bearing ?? 0;
@@ -164,6 +166,7 @@ class _LiveNavigationMapState extends State<LiveNavigationMap>
               TileLayer(
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: 'com.karipa.app',
+                tileProvider: _tiles,
               ),
               PolylineLayer(polylines: _lines(), simplificationTolerance: 0),
               Builder(builder: _markers),

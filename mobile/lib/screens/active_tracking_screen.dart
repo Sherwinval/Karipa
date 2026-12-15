@@ -9,7 +9,8 @@ import '../models/route_model.dart';
 import '../services/location_service.dart';
 import '../services/navigation_heading_tracker.dart';
 import '../services/route_progress_tracker.dart';
-import '../services/api_service.dart';
+import '../services/active_recording_draft_store.dart';
+import '../services/auth_service.dart';
 import '../services/calorie_estimation_service.dart';
 import '../widgets/activity_confirmation_dialog.dart';
 import '../widgets/route_map_widget.dart';
@@ -25,6 +26,8 @@ class ActiveTrackingScreen extends StatefulWidget {
   final String activity;
   final String recordingMode;
   final Position? initialPosition;
+  final ActiveRecordingDraft? draft;
+  final DateTime Function()? now;
 
   const ActiveTrackingScreen({
     super.key,
@@ -32,6 +35,8 @@ class ActiveTrackingScreen extends StatefulWidget {
     required this.activity,
     this.recordingMode = 'plan_route',
     this.initialPosition,
+    this.draft,
+    this.now,
   });
 
   @override
@@ -52,14 +57,14 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
   }
 
   // Activity state
-  bool _isPaused = false;
+  bool get _isPaused => _draft?.isPaused ?? false;
   bool _isFinished = false;
   bool _hasStarted = true;
 
   // Real GPS & movement data
   StreamSubscription<RecordedPoint>? _locationSubscription;
   Timer? _gpsFreshnessTimer;
-  final List<RecordedPoint> _recordedGpsPoints = [];
+  bool _startingGps = false;
   RecordedPoint? _previousDistancePoint;
   final List<LatLng> _trackedLatLngs = [];
   LatLng? _currentPosition;
@@ -73,34 +78,27 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
       'GPS accuracy is too low to record this fix. Distance uses accurate GPS fixes only.';
   static const _staleFixMessage =
       'No recent accurate GPS fix. Recorded distance is not increasing until location updates resume.';
-  static const _backgroundPauseMessage =
-      'Recording paused because Karipa left the foreground. Background tracking is not supported; resume manually when the app is open.';
-
-  // Active duration tracking (excluding paused intervals)
   Timer? _timer;
   final _metricTick = ValueNotifier(0);
-  final Stopwatch _activeStopwatch = Stopwatch();
-  final Stopwatch _elapsedStopwatch = Stopwatch();
-  DateTime _startedAt = DateTime.now();
-  late final String _idempotencyKey;
+  ActiveRecordingDraft? _draft;
+  late final ActiveRecordingDraftStore _draftStore;
+  int _checkpointPoints = 0;
+  String? _draftError;
 
-  // Live metrics
-  double _traveledDistanceMeters = 0.0;
-  double? _profileWeightKg;
-  bool _profileWeightLoadFailed = false;
-
-  double get _traveledDistanceKm => _traveledDistanceMeters / 1000.0;
-  int get _activeSeconds => _activeStopwatch.elapsed.inSeconds;
-  int get _totalElapsedSeconds => _elapsedStopwatch.elapsed.inSeconds;
+  DateTime get _now => (widget.now?.call() ?? DateTime.now()).toUtc();
+  double get _traveledDistanceMeters => _draft?.distanceMeters ?? 0;
+  double get _traveledDistanceKm => _traveledDistanceMeters / 1000;
+  int get _activeSeconds => (_draft?.activeMilliseconds(_now) ?? 0) ~/ 1000;
+  int get _totalElapsedSeconds => _draft?.elapsedSeconds(_now) ?? 0;
 
   bool get _isCycling => widget.activity.toLowerCase() == 'cycling';
 
   CalorieEstimateResult get _calorieResult => estimateGrossSessionCalories(
         activityType: widget.activity,
-        weightKg: _profileWeightKg,
+        weightKg: _draft?.weightKg,
         distanceMeters: _traveledDistanceMeters,
         durationSeconds: _activeSeconds,
-        acceptedGpsFixCount: _recordedGpsPoints.length,
+        acceptedGpsFixCount: _draft?.points.length ?? 0,
       );
 
   GrossCalorieEstimate? get _calorieEstimate => _calorieResult.estimate;
@@ -143,7 +141,10 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _hasStarted = !_isFreeRecording;
+    _draft = widget.draft;
+    _draftStore = ActiveRecordingDraftStore(
+        context.read<AuthService?>()?.recordingOwner ?? 'guest');
+    _hasStarted = _draft != null || !_isFreeRecording;
     final route = widget.route;
     if (!_isFreeRecording && route != null && route.coordinates.length > 1) {
       final progress = RouteProgressTracker(route.coordinates);
@@ -160,7 +161,6 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     }
 
     if (_hasStarted) _beginRecordingSession();
-    _loadProfileWeight();
   }
 
   void _startRecording() {
@@ -170,13 +170,39 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
   }
 
   void _beginRecordingSession() {
-    _startedAt = DateTime.now();
-    _idempotencyKey = 'tracking-${_startedAt.toUtc().microsecondsSinceEpoch}';
-    _activeStopwatch.start();
-    _elapsedStopwatch.start();
-    if (_navigationFix case final fix?) _updateNavigation(fix);
-    _startActiveTimer();
-    unawaited(_startGpsStream());
+    final weight = context.read<AuthService?>()?.cachedProfile['weightKg'];
+    final draft = _draft ??= ActiveRecordingDraft(
+      recordingMode: _isFreeRecording ? 'free' : 'planned',
+      activityType: widget.activity,
+      startedAtUtc: _now,
+      route: widget.route,
+      weightKg: weight is num ? weight.toDouble() : null,
+    );
+    for (final point in draft.points) {
+      _currentPosition = point.toLatLng();
+      _trackedLatLngs.add(point.toLatLng());
+      _updateNavigation(point);
+      _lastAcceptedGpsAt = point.timestamp;
+    }
+    if (_navigationFix case final fix? when draft.points.isEmpty) {
+      _updateNavigation(fix);
+    }
+    if (draft.completedAtUtc != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_finishAndReviewActivity());
+      });
+      return;
+    }
+    ActiveRecordingDraftStore.isRecording.value = true;
+    unawaited(_checkpoint());
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      _metricTick.value++;
+      if (timer.tick % ActiveRecordingDraftStore.checkpointInterval.inSeconds ==
+          0) {
+        unawaited(_checkpoint());
+      }
+    });
+    if (!_isPaused) unawaited(_startGpsStream());
     _gpsFreshnessTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       final lastUpdate = _lastAcceptedGpsAt;
       if (_isPaused || lastUpdate == null || !mounted) return;
@@ -188,41 +214,42 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     });
   }
 
-  void _startActiveTimer() {
-    _timer?.cancel();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) _metricTick.value++;
-    });
-  }
-
-  Future<void> _loadProfileWeight() async {
+  Future<void> _checkpoint() async {
+    _checkpointPoints = 0;
     try {
-      final profile = await ApiService.getProfile();
-      final value = profile['weightKg'];
-      if (!mounted) return;
-      setState(() {
-        _profileWeightKg = value is num ? value.toDouble() : null;
-        _profileWeightLoadFailed = false;
-      });
+      await _draftStore.save(_draft!);
+      if (mounted && _draftError != null) setState(() => _draftError = null);
     } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _profileWeightKg = null;
-        _profileWeightLoadFailed = true;
-      });
+      if (mounted) {
+        setState(() => _draftError = 'Could not back up this recording.');
+      }
     }
   }
 
   Future<void> _startGpsStream() async {
-    if (_isFinished) return;
-    _locationSubscription?.cancel();
-    final permissionStatus = await LocationService.checkAndRequestPermission();
-    if (!mounted || _isFinished) return;
+    if (_isFinished ||
+        _isPaused ||
+        _startingGps ||
+        _locationSubscription != null) {
+      return;
+    }
+    _startingGps = true;
+    LocationStatus permissionStatus;
+    try {
+      permissionStatus = await LocationService.checkAndRequestPermission();
+    } catch (_) {
+      permissionStatus = LocationStatus.error;
+    } finally {
+      _startingGps = false;
+    }
+    if (!mounted || _isFinished || _isPaused) return;
     if (permissionStatus != LocationStatus.ready) {
       setState(
           () => _locationMessage = _locationStatusMessage(permissionStatus));
       return;
     }
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
 
     _locationSubscription = LocationService.getTrackingStream().listen(
       (recordedPoint) {
@@ -236,13 +263,11 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
             return;
           }
 
-          final lastPoint = _previousDistancePoint;
-          if (lastPoint != null) {
-            _traveledDistanceMeters +=
-                GpsSegmentDistance.acceptedMeters(lastPoint, recordedPoint);
+          _draft!.addPoint(recordedPoint, _previousDistancePoint);
+          if (++_checkpointPoints >=
+              ActiveRecordingDraftStore.checkpointPoints) {
+            unawaited(_checkpoint());
           }
-
-          _recordedGpsPoints.add(recordedPoint);
           _updateNavigation(recordedPoint);
           _previousDistancePoint = recordedPoint;
           _trackedLatLngs.add(recordedPoint.toLatLng());
@@ -250,10 +275,12 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
           _locationMessage = null;
         });
       },
+      onDone: () => _locationSubscription = null,
       onError: (Object error) {
         unawaited(_handleGpsStreamError());
       },
     );
+    await LocationService.requestWorkoutNotifications();
   }
 
   void _updateNavigation(RecordedPoint fix) {
@@ -299,38 +326,24 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
 
   void _togglePause() {
     if (!_hasStarted || _isFinished) return;
-    final wasPaused = _isPaused;
-    if (_isPaused) {
-      _activeStopwatch.start();
-    } else {
-      _activeStopwatch.stop();
-    }
     setState(() {
-      _isPaused = !_isPaused;
+      _draft!.togglePause(_now);
       _previousDistancePoint = null;
       _heading.resetMovement();
       _eta.clear();
     });
-    if (wasPaused) unawaited(_startGpsStream());
+    unawaited(_checkpoint());
+    if (!_isPaused) unawaited(_startGpsStream());
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed ||
-        state == AppLifecycleState.inactive ||
-        !_hasStarted ||
-        _isPaused ||
-        _isFinished) {
-      return;
+    if (!_hasStarted || _isFinished) return;
+    if (state == AppLifecycleState.paused) unawaited(_checkpoint());
+    if (state == AppLifecycleState.resumed) {
+      _metricTick.value++;
+      unawaited(_startGpsStream());
     }
-    _activeStopwatch.stop();
-    setState(() {
-      _isPaused = true;
-      _previousDistancePoint = null;
-      _heading.resetMovement();
-      _eta.clear();
-      _locationMessage = _backgroundPauseMessage;
-    });
   }
 
   Future<void> _confirmFinishActivity() async {
@@ -352,21 +365,21 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     );
 
     if (shouldFinish == true) {
-      _finishAndReviewActivity();
+      await _finishAndReviewActivity();
     }
   }
 
-  void _finishAndReviewActivity() {
-    if (_isFinished) return;
-    _activeStopwatch.stop();
-    _elapsedStopwatch.stop();
-    _isPaused = true;
+  Future<void> _finishAndReviewActivity() async {
+    if (_isFinished || !mounted) return;
     _isFinished = true;
+    final draft = _draft!;
+    final completedAt = draft.completedAtUtc ??= _now;
     _timer?.cancel();
-    unawaited(_locationSubscription?.cancel());
     _gpsFreshnessTimer?.cancel();
-    final completedAt = DateTime.now();
-    final gpsDataList = _recordedGpsPoints.map((p) => p.toJson()).toList();
+    unawaited(_locationSubscription?.cancel());
+    await _checkpoint();
+    if (!mounted) return;
+    final gpsDataList = draft.points.map((p) => p.toJson()).toList();
     Navigator.pushReplacementNamed(
       context,
       '/activity_complete',
@@ -376,8 +389,8 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
         'distanceKm': _traveledDistanceKm,
         'durationSeconds': _activeSeconds,
         'activeDurationSeconds': _activeSeconds,
-        'totalElapsedSeconds': completedAt.difference(_startedAt).inSeconds,
-        'startedAt': _startedAt,
+        'totalElapsedSeconds': _totalElapsedSeconds,
+        'startedAt': draft.startedAtUtc,
         'completedAt': completedAt,
         'paceOrSpeed': _formattedPaceOrSpeed,
         'averagePaceSecondsPerKm':
@@ -391,7 +404,9 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
         'calorieDurationMinutes': _calorieEstimate?.durationMinutes,
         'calorieMethodVersion': _calorieEstimate?.methodVersion,
         'route': widget.route,
-        'idempotencyKey': _idempotencyKey,
+        'idempotencyKey': draft.idempotencyKey,
+        'timePerKm': draft.timePerKm,
+        'draftStore': _draftStore,
         'gpsData': gpsDataList,
         'gpsPoints': _trackedLatLngs,
       },
@@ -416,6 +431,7 @@ class _ActiveTrackingScreenState extends State<ActiveTrackingScreen>
     _timer?.cancel();
     _locationSubscription?.cancel();
     _gpsFreshnessTimer?.cancel();
+    if (_draft != null) ActiveRecordingDraftStore.isRecording.value = false;
     _metricTick.dispose();
     _trackingScrollController.dispose();
     super.dispose();

@@ -201,8 +201,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
               TextFormField(
                 controller: _nameController,
                 validator: (v) {
-                  if (v == null || v.trim().isEmpty)
+                  if (v == null || v.trim().isEmpty) {
                     return 'Full name is required';
+                  }
                   return null;
                 },
                 decoration: InputDecoration(
@@ -220,8 +221,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 keyboardType: TextInputType.emailAddress,
                 validator: (v) {
                   if (v == null || v.trim().isEmpty) return 'Email is required';
-                  if (!v.contains('@') || !v.contains('.'))
+                  if (!v.contains('@') || !v.contains('.')) {
                     return 'Enter a valid email address';
+                  }
                   return null;
                 },
                 decoration: InputDecoration(
@@ -239,8 +241,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 obscureText: _obscurePassword,
                 validator: (v) {
                   if (v == null || v.isEmpty) return 'Password is required';
-                  if (v.length < 8)
+                  if (v.length < 8) {
                     return 'Password must be at least 8 characters';
+                  }
                   return null;
                 },
                 decoration: InputDecoration(
@@ -267,10 +270,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 controller: _confirmPasswordController,
                 obscureText: _obscureConfirmPassword,
                 validator: (v) {
-                  if (v == null || v.isEmpty)
+                  if (v == null || v.isEmpty) {
                     return 'Confirm password is required';
-                  if (v != _passwordController.text)
+                  }
+                  if (v != _passwordController.text) {
                     return 'Passwords do not match';
+                  }
                   return null;
                 },
                 decoration: InputDecoration(

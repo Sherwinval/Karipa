@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:karipa/config/api_config.dart';
+import 'package:karipa/services/auth_service.dart';
 import 'package:karipa/models/route_model.dart';
 import 'package:karipa/screens/active_tracking_screen.dart';
 import 'package:karipa/services/unit_preferences.dart';
@@ -66,7 +67,7 @@ void main() {
       expect(find.text('Resume'), findsOneWidget);
       await _tapVisible(tester, find.text('Resume'));
       expect(find.text('Pause'), findsOneWidget);
-      expect(context.streamStarts, 2);
+      expect(context.streamStarts, 1);
     });
   });
 
@@ -372,8 +373,8 @@ void main() {
               findsOneWidget);
           expect(find.bySemanticsLabel('Est. gross calories, unavailable'),
               findsOneWidget);
-          expect(
-              find.textContaining('offline synchronization'), findsOneWidget);
+          expect(find.textContaining('switch apps or lock the screen'),
+              findsOneWidget);
           expect(tester.getRect(finish), initialFinishRect);
           expect(finish.hitTestable(), findsOneWidget);
           expect(find.text('Pause').hitTestable(), findsOneWidget);
@@ -441,27 +442,6 @@ void main() {
     });
   });
 
-  testWidgets('foreground pause warning remains visible with a Resume action',
-      (tester) async {
-    await _withRecording(
-      tester,
-      width: 320,
-      height: 560,
-      scale: 2,
-      run: (context) async {
-        final state = tester.state(find.byType(ActiveTrackingScreen))
-            as WidgetsBindingObserver;
-        state.didChangeAppLifecycleState(AppLifecycleState.paused);
-        await tester.pumpAndSettle();
-        final warning = find.text('Recording paused in the background');
-        await tester.ensureVisible(warning);
-        expect(warning, findsOneWidget);
-        expect(find.text('Resume').hitTestable(), findsOneWidget);
-        expect(tester.takeException(), isNull);
-      },
-    );
-  });
-
   testWidgets('accepted movement can show pace and a gross calorie estimate',
       (tester) async {
     await _withRecording(tester, hasProfileWeight: true, run: (context) async {
@@ -469,10 +449,8 @@ void main() {
       await _tapVisible(tester, find.text('Activity details'));
       expect(find.bySemanticsLabel('Est. gross calories, unavailable'),
           findsOneWidget);
-      // The recorder's Stopwatch measures wall time independently of frame time.
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(seconds: 5)),
-      );
+      context.now = context.now.add(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 1));
       context.fix(latitude: 14.5995, accuracy: 5, secondsAgo: 3);
       await tester.pump();
       context.fix(latitude: 14.6000, accuracy: 5, secondsAgo: 1);
@@ -567,6 +545,7 @@ Future<void> _loadPreviewFonts() async {
 }
 
 class _RecordingFixture {
+  DateTime now = DateTime.now().toUtc();
   int permissionChecks = 0;
   int streamStarts = 0;
   final boundary = GlobalKey();
@@ -629,12 +608,18 @@ Future<void> _withRecording(
   addTearDown(() => messenger.setMockMethodCallHandler(_location, null));
   SharedPreferences.setMockInitialValues({
     if (imperial) 'unitSystem': 'imperial',
-    if (hasProfileWeight) 'token': 'widget-test-token',
+    if (hasProfileWeight) ...{'token': 'widget-test-token', 'weight': 65.0},
   });
 
+  final auth = AuthService();
+  await auth.initialized;
+  addTearDown(auth.dispose);
   await http.runWithClient(() async {
-    await tester.pumpWidget(ChangeNotifierProvider(
-      create: (_) => UnitPreferences(),
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: auth),
+        ChangeNotifierProvider(create: (_) => UnitPreferences()),
+      ],
       child: RepaintBoundary(
         key: fixture.boundary,
         child: MaterialApp(
@@ -661,6 +646,7 @@ Future<void> _withRecording(
                     })
                   : null,
               activity: activity,
+              now: () => fixture.now,
               recordingMode: recordingMode),
           onGenerateRoute: (settings) {
             fixture.review = settings;
@@ -694,10 +680,6 @@ Future<void> _withRecording(
               return http.Response(
                   '{"success":true,"url":"https://fixture.trycloudflare.com"}',
                   200);
-            }
-            if (request.url.path.endsWith('/auth/profile')) {
-              return http.Response(
-                  '{"success":true,"profile":{"weightKg":65}}', 200);
             }
             final tile = File(
                 'build/route-preview-tile-${request.url.pathSegments.join('-')}');

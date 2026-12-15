@@ -46,6 +46,7 @@ class RouteMapWidget extends StatefulWidget {
 
 class _RouteMapWidgetState extends State<RouteMapWidget> {
   final MapController _mapController = MapController();
+  late final _tiles = NetworkTileProvider(silenceExceptions: true);
   bool _mapReady = false;
   late var _route =
       widget.previewGeometry ?? RoutePreviewGeometry(widget.routePoints);
@@ -217,6 +218,7 @@ class _RouteMapWidgetState extends State<RouteMapWidget> {
               TileLayer(
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
                 userAgentPackageName: 'com.karipa.app',
+                tileProvider: _tiles,
               ),
               if (polylines.isNotEmpty)
                 PolylineLayer(polylines: polylines, simplificationTolerance: 0),

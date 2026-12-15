@@ -99,16 +99,17 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
               ...a.routeData!,
               'activityType': a.activityType,
             })),
-          IconButton(
-            icon: _isDeleting
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : Icon(Icons.delete_outline,
-                    color: Theme.of(context).colorScheme.onSurface),
-            onPressed: _isDeleting ? null : _handleDelete,
-          ),
+          if (!a.id.startsWith('pending-'))
+            IconButton(
+              icon: _isDeleting
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(Icons.delete_outline,
+                      color: Theme.of(context).colorScheme.onSurface),
+              onPressed: _isDeleting ? null : _handleDelete,
+            ),
         ],
       ),
       body: SafeArea(

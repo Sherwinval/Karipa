@@ -8,6 +8,9 @@ import 'package:latlong2/latlong.dart';
 import 'models/route_model.dart';
 import 'models/activity_model.dart';
 import 'services/auth_service.dart';
+import 'services/active_recording_draft_store.dart';
+import 'services/device_connectivity.dart';
+import 'widgets/pending_activity_sync.dart';
 import 'services/favorite_routes_provider.dart';
 import 'screens/favorites_screen.dart';
 import 'config/api_config.dart';
@@ -39,7 +42,13 @@ void main() {
       providers: [
         ChangeNotifierProvider(create: (_) {
           final auth = AuthService();
-          unawaited(auth.initialized.then((_) => ApiConfig.initialize()));
+          unawaited(auth.initialized.then((_) async {
+            final draft =
+                await ActiveRecordingDraftStore(auth.recordingOwner).load();
+            if (draft == null && !await DeviceConnectivity.isOffline()) {
+              await ApiConfig.initialize();
+            }
+          }));
           return auth;
         }),
         ChangeNotifierProvider(
@@ -48,7 +57,7 @@ void main() {
         ChangeNotifierProvider(create: (_) => ThemeService()),
         ChangeNotifierProvider(create: (_) => UnitPreferences()),
       ],
-      child: const KaripaApp(),
+      child: const PendingActivitySync(child: KaripaApp()),
     ),
   );
 }
@@ -148,6 +157,7 @@ class KaripaApp extends StatelessWidget {
                 activity: args?['activity'] ?? 'running',
                 recordingMode: args?['recordingMode'] ?? 'plan_route',
                 initialPosition: args?['initialPosition'] as Position?,
+                draft: args?['draft'] as ActiveRecordingDraft?,
               ),
             );
 
@@ -181,6 +191,9 @@ class KaripaApp extends StatelessWidget {
                 gpsData:
                     (args?['gpsData'] as List<Map<String, dynamic>>?) ?? [],
                 idempotencyKey: args?['idempotencyKey']?.toString() ?? '',
+                draftStore: args?['draftStore'] as ActiveRecordingDraftStore?,
+                timePerKm:
+                    (args?['timePerKm'] as List<Map<String, int>>?) ?? const [],
               ),
             );
 
