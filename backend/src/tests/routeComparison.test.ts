@@ -12,7 +12,7 @@ function candidate(id: string, distanceKm: number, isLoop = true): CandidateRout
     geometry: { type: 'LineString', coordinates: [[offset, 0], [offset + .01, 0],
       [offset + .01, .01], [offset, .01], [offset, 0]] },
     features: { isLoop, distanceDeltaKm: Math.abs(distanceKm - 5), roadTypes: [] },
-    preferenceMetadata: { dynamicCosting: true, backtrackingRatio: 0, avoidHills: true },
+    preferenceMetadata: { dynamicCosting: true, backtrackingRatio: 0, avoidHills: true, avoidedFeatures: ['steps'] },
   };
 }
 
@@ -37,7 +37,10 @@ describe('primary Groq route comparison', () => {
   it('uses the complete AI order, summary, and reasons without deterministic prescoring', async () => {
     const fallbackSpy = vi.spyOn(fallback, 'rankDeterministically');
     const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
-      const prompt = JSON.parse(String(init?.body)).messages.at(-1).content;
+      const body = JSON.parse(String(init?.body));
+      expect(body.response_format.json_schema.name).toBe('route_candidate_evaluation');
+      expect(body.max_tokens).toBeGreaterThanOrEqual(3000);
+      const prompt = body.messages.at(-1).content;
       const facts = JSON.parse(prompt.split('\n').at(-1));
       expect(facts.map((route: { id: string }) => route.id)).toEqual(['a', 'b', 'c']);
       expect(facts.every((route: object) => !('baselineScore' in route))).toBe(true);
@@ -47,6 +50,9 @@ describe('primary Groq route comparison', () => {
       expect(prompt).toContain('"preferLoop":true');
       expect(prompt).toContain('"avoidHills":true');
       expect(prompt).not.toContain('"coordinates"');
+      expect(prompt).not.toContain('"avoidedFeatures"');
+      expect(prompt).toContain('at most 180 characters');
+      expect(prompt).toContain('overallInsight to 240 characters');
       return reply();
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -58,6 +64,28 @@ describe('primary Groq route comparison', () => {
     expect(result[0].geometry).toEqual(candidates[2].geometry);
     expect(result[0].durationSeconds).toBe(1800);
     expect(fallbackSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { finishReason: 'length', content: '{"rankedIds":["a"', outputTokens: 3000, error: 'Groq returned invalid JSON' },
+    { finishReason: 'stop', content: '{"rankedIds":[]}', outputTokens: 125,
+      error: 'Groq returned data that does not match the expected response format' },
+    { finishReason: 'length', content: null, outputTokens: 3000,
+      error: 'Groq reached its completion token limit before returning JSON' },
+  ])('logs $finishReason and the validation error for $content', async ({ finishReason, content, outputTokens, error }) => {
+    const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      choices: [{ finish_reason: finishReason, message: { content } }],
+      usage: { prompt_tokens: 300, completion_tokens: outputTokens },
+    }))));
+    const result = await rankCandidateRoutes('running', 5, {}, candidates);
+    expect(result[0].rankingSource).toBe('deterministic_fallback');
+    const diagnostic = warnings.mock.calls.map(([line]) => line).find(line => line.startsWith('{'));
+    expect(JSON.parse(diagnostic ?? '{}')).toMatchObject({
+      operation: 'route_candidate_evaluation', errorCode: 'INVALID_RESPONSE', finish_reason: finishReason, error,
+      ...(content !== null ? { outputTokens } : {}),
+      ...(finishReason === 'stop' ? { issues: expect.arrayContaining([expect.objectContaining({ path: ['overallInsight'] })]) } : {}),
+    });
   });
 
   it('enables comparison by default when both flags are absent', async () => {

@@ -11,7 +11,7 @@ export function buildRouteComparisonPrompt(
   preferences: RoutePreferencesForEvaluation,
   candidates: RouteCandidateForRanking[],
 ): string {
-  const facts = candidates.map(candidate => ({
+  const facts = candidates.map(({ preferenceMetadata, ...candidate }) => ({
     id: candidate.id,
     provider: candidate.provider,
     distanceKm: candidate.distanceKm,
@@ -20,7 +20,13 @@ export function buildRouteComparisonPrompt(
     durationSeconds: candidate.durationSeconds ?? null,
     isLoop: candidate.isLoop,
     retraceRatio: candidate.retraceRatio ?? candidate.backtrackingRatio ?? null,
-    preferenceMetadata: candidate.preferenceMetadata ?? null,
+    preferenceMetadata: preferenceMetadata && {
+      dynamicCosting: preferenceMetadata.dynamicCosting,
+      avoidMajorRoads: preferenceMetadata.avoidMajorRoads,
+      preferSidewalks: preferenceMetadata.preferSidewalks,
+      preferCyclingInfrastructure: preferenceMetadata.preferCyclingInfrastructure,
+      avoidHills: preferenceMetadata.avoidHills,
+    },
     generationNote: candidate.generationNote ?? null,
     calibrated: candidate.calibrated ?? false,
     distanceMethod: candidate.distanceMethod ?? 'provider',
@@ -31,7 +37,9 @@ export function buildRouteComparisonPrompt(
   return [
     `Compare all supplied ${activityType} routes head-to-head for a ${targetDistanceKm} km target.`,
     `Preferences: ${JSON.stringify({
-      ...preferences,
+      additionalNotes: preferences.additionalNotes ?? preferences.notes,
+      userPreferences: preferences.userPreferences,
+      parsedPreferences: preferences.parsedPreferences,
       preferLoop: preferences.preferLoop ?? false,
       avoidMajorRoads: preferences.avoidMajorRoads ?? false,
       preferSidewalks: preferences.preferSidewalks ?? false,
@@ -42,6 +50,7 @@ export function buildRouteComparisonPrompt(
     'Rank every candidate exactly once from best overall fit to last. Use active user switches and notes first, target-distance precision second, and geometry quality third. Do not use a precomputed score.',
     'When preferLoop is true, every valid loop MUST precede every non-loop fallback. Prefer clean closed circuits with low retracing among loops.',
     'Return rankedIds, overallInsight explaining why the winner beats the other options, and routeReasons containing one {routeId, reason} for each route. Each reason must compare its strengths and trade-offs with the other candidates using supplied facts.',
+    'Limit each reason to 1–2 short sentences and at most 180 characters. Limit overallInsight to 240 characters.',
     'Applied costing expresses routing intent, not verified sidewalks, terrain, quietness, shade, or safety. Explain unavailable evidence and fallback notes; do not invent road properties or claim notes were satisfied without evidence.',
     'Only rank supplied IDs. Never generate or change geometry, distances, durations, or other route data.',
     JSON.stringify(facts),
@@ -75,7 +84,7 @@ export function validateRouteComparison(
   });
   const parsed = validator.safeParse(value);
   if (!parsed.success) {
-    throw new GroqServiceError('Groq returned an invalid route comparison', 'INVALID_RESPONSE', 502);
+    throw new GroqServiceError('Groq returned an invalid route comparison', 'INVALID_RESPONSE', 502, { cause: parsed.error });
   }
   return parsed.data;
 }

@@ -1,3 +1,5 @@
+import { ZodError } from 'zod';
+
 // Public compatibility boundary for AI operations.
 export type {
   ActivitySummary,
@@ -111,22 +113,39 @@ export async function evaluateRouteCandidates(
   candidates: RouteCandidateForRanking[],
 ): Promise<RouteCandidateEvaluation> {
   const prompt = buildRouteComparisonPrompt(activityType, targetDistanceKm, preferences, candidates);
-  const { text } = await generateJson(prompt, {
+  const operation = 'route_candidate_evaluation';
+  const { text, finishReason, outputTokens } = await generateJson(prompt, {
     systemInstruction: 'Compare and explain only supplied candidates. Return the required JSON object.',
     temperature: 0,
-    maxTokens: 1600,
+    maxTokens: 3000,
     timeoutMs: ROUTE_COMPARISON_TIMEOUT_MS,
     totalTimeoutMs: ROUTE_COMPARISON_TIMEOUT_MS,
     maxRetries: 1,
-  }, 'route_candidate_evaluation', 'route_candidate_evaluation', routeCandidateEvaluationSchema);
-  const comparison = validateRouteComparison(parseModelResponse(text, routeCandidateEvaluationValidator), candidates, preferences.preferLoop);
-  return {
-    ...comparison,
-    rankedRouteIds: comparison.rankedIds,
-    candidateReasons: comparison.routeReasons,
-    comparisonInsight: comparison.overallInsight,
-    distanceInsight: comparison.overallInsight,
-  };
+  }, operation, operation, routeCandidateEvaluationSchema);
+  try {
+    const comparison = validateRouteComparison(parseModelResponse(text, routeCandidateEvaluationValidator), candidates, preferences.preferLoop);
+    return {
+      ...comparison,
+      rankedRouteIds: comparison.rankedIds,
+      candidateReasons: comparison.routeReasons,
+      comparisonInsight: comparison.overallInsight,
+      distanceInsight: comparison.overallInsight,
+    };
+  } catch (error) {
+    if (error instanceof GroqServiceError && error.code === 'INVALID_RESPONSE') {
+      console.warn(JSON.stringify({
+        event: 'groq_response_validation_failed',
+        operation,
+        errorCode: error.code,
+        finish_reason: finishReason ?? null,
+        outputTokens: outputTokens ?? null,
+        error: error.message,
+        issues: error.cause instanceof ZodError
+          ? error.cause.issues.map(({ code, path }) => ({ code, path })) : undefined,
+      }));
+    }
+    throw error;
+  }
 }
 
 export async function suggestCandidateAdjustments(

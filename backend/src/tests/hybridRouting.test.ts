@@ -245,7 +245,7 @@ describe('dual-engine route generation and comparison', () => {
     expect(result.status).toBe(200);
     expect(result.body.meta.rankingSource).toBe('groq');
     expect(calls.preferences).toMatchObject({
-      notes: 'flat recovery run', avoidHills: false,
+      additionalNotes: 'flat recovery run', avoidHills: false,
       userPreferences: { avoidHills: false, preferLoop: true, preferSidewalks: true },
       parsedPreferences: { avoidHills: true, preferLoop: true },
     });

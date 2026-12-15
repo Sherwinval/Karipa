@@ -4,8 +4,8 @@ export class GroqServiceError extends Error {
   public readonly code: string;
   public readonly statusCode: number;
 
-  constructor(message: string, code: string, statusCode: number = 503) {
-    super(message);
+  constructor(message: string, code: string, statusCode: number = 503, options?: ErrorOptions) {
+    super(message, options);
     this.name = 'GroqServiceError';
     this.code = code;
     this.statusCode = statusCode;
@@ -87,9 +87,10 @@ export async function generateJson(
   operation: string,
   schemaName: string,
   schema: Record<string, unknown>,
-): Promise<{ text: string; inputTokens?: number; outputTokens?: number }> {
+): Promise<{ text: string; finishReason?: string; inputTokens?: number; outputTokens?: number }> {
   const startedAt = Date.now();
   let retryCount = 0;
+  let finishReason: string | undefined;
   const maxRetries = options.maxRetries ?? MAX_RETRIES;
   const deadline = startedAt + (options.totalTimeoutMs ?? Infinity);
   let requestDeadline = deadline;
@@ -168,8 +169,13 @@ export async function generateJson(
       throw new GroqServiceError('Groq returned an invalid response', 'INVALID_RESPONSE', 502);
     }
     const firstChoice = payload.choices[0];
+    finishReason = isRecord(firstChoice) && typeof firstChoice.finish_reason === 'string'
+      ? firstChoice.finish_reason : undefined;
     if (!isRecord(firstChoice) || !isRecord(firstChoice.message) ||
         typeof firstChoice.message.content !== 'string' || !firstChoice.message.content) {
+      if (finishReason === 'length') {
+        throw new GroqServiceError('Groq reached its completion token limit before returning JSON', 'INVALID_RESPONSE', 502);
+      }
       throw new GroqServiceError('Groq returned an empty response', 'EMPTY_RESPONSE', 502);
     }
 
@@ -196,6 +202,7 @@ export async function generateJson(
     }));
     return {
       text: firstChoice.message.content,
+      finishReason,
       inputTokens,
       outputTokens,
     };
@@ -210,6 +217,8 @@ export async function generateJson(
       model: MODEL,
       success: false,
       errorCode: groqError.code,
+      finish_reason: finishReason,
+      error: finishReason ? groqError.message : undefined,
       latencyMs,
       retries: retryCount,
     }));

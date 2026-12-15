@@ -231,7 +231,8 @@ export function parseModelResponse<T>(text: string, validator: z.ZodType<T>): T 
 
   const result = validator.safeParse(value);
   if (!result.success) {
-    throw new GroqServiceError('Groq returned data that does not match the expected response format', 'INVALID_RESPONSE', 502);
+    throw new GroqServiceError('Groq returned data that does not match the expected response format',
+      'INVALID_RESPONSE', 502, { cause: result.error });
   }
   return result.data;
 }
