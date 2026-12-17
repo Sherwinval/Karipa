@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../models/route_model.dart';
+import '../models/popular_corridor_model.dart';
 import '../models/activity_model.dart';
 import 'api_transport.dart';
 import 'activity_upload.dart';
@@ -17,6 +18,15 @@ class AuthenticationRequiredException extends SessionExpiredException {
 
   @override
   String toString() => 'Please sign in again to view the leaderboard.';
+}
+
+class CorridorDistanceException implements Exception {
+  const CorridorDistanceException(this.notice, this.suggestedKm);
+  final String notice;
+  final double suggestedKm;
+
+  @override
+  String toString() => notice;
 }
 
 class ApiService {
@@ -31,6 +41,16 @@ class ApiService {
       ActivityUpload.pendingActivities();
 
   static String get baseUrl => ApiConfig.baseUrl;
+
+  static Future<PopularCorridorPage> popularCorridors(String bbox, String activityType) async {
+    final response = await ApiConfig.send('/routes/popular', (uri) => http.get(uri.replace(
+      queryParameters: {'bbox': bbox, 'activityType': activityType})));
+    if (response.statusCode != 200) throw Exception('Could not load community corridors');
+    final data = jsonDecode(response.body) as Map<String,dynamic>;
+    return (corridors: (data['corridors'] as List).whereType<Map<String,dynamic>>()
+      .map(PopularCorridorModel.fromJson).where((c)=>c.coordinates.length >= 2).toList(),
+      includesDemoData: data['meta']?['includesDemoData'] == true);
+  }
 
   static Future<List<ActivityModel>> _getLocalActivities() async {
     final prefs = await SharedPreferences.getInstance();
@@ -50,6 +70,7 @@ class ApiService {
     required double latitude,
     required double longitude,
     String? additionalNotes,
+    String? corridorId,
   }) async {
     if (await DeviceConnectivity.isOffline()) {
       throw Exception(DeviceConnectivity.offlineRouteMessage);
@@ -65,6 +86,7 @@ class ApiService {
             'activity': activity.toLowerCase(),
             'targetDistanceKm': targetDistanceKm,
             'preferences': preferences,
+            if (corridorId != null) 'corridorId': corridorId,
             if (additionalNotes != null && additionalNotes.trim().isNotEmpty)
               'additionalNotes': additionalNotes.trim(),
             'startLocation': {
@@ -125,6 +147,10 @@ class ApiService {
                     'rankingSource':
                         r['rankingSource'] ?? meta['rankingSource'],
                     'preferenceNotice': preferenceNotice,
+                    if (meta['corridorNotice'] is String)
+                      'corridorNotice': meta['corridorNotice'],
+                    if (meta['suggestedMinDistanceKm'] is num)
+                      'suggestedMinDistanceKm': meta['suggestedMinDistanceKm'],
                   }))
               .toList();
         }
@@ -136,6 +162,19 @@ class ApiService {
           'The route service returned an invalid response. Please retry.');
     }
 
+    if (corridorId != null && response.statusCode == 422) {
+      Object? body;
+      try {
+        body = jsonDecode(response.body);
+      } on FormatException {
+        // Fall through to the standard HTTP error message.
+      }
+      if (body is Map && body['corridorNotice'] is String &&
+          body['suggestedMinDistanceKm'] is num) {
+        throw CorridorDistanceException(body['corridorNotice'] as String,
+            (body['suggestedMinDistanceKm'] as num).toDouble());
+      }
+    }
     throw Exception(
         ApiTransport.responseMessage(response, 'Failed to generate routes'));
   }

@@ -23,6 +23,8 @@ export interface RouteRecommendationRequest {
 }
 
 export interface RouteCandidateForRanking {
+  viaPopularCorridor?: boolean;
+  corridorCoveragePercent?: number;
   provider?: 'ors' | 'valhalla';
   targetDistanceKm?: number;
   distanceDeviationKm?: number;

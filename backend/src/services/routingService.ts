@@ -23,6 +23,10 @@ export interface RoutePreferences {
 }
 
 export interface CandidateRoute {
+  viaPopularCorridor?: boolean;
+  corridorId?: string;
+  corridorTitle?: string;
+  corridorCoveragePercent?: number;
   id: string;
   name: string;
   activityType: string;
@@ -49,6 +53,7 @@ export interface CandidateRoute {
     isClosedLoop?: boolean;
     /** Gap in meters between the first and last coordinate. */
     closureMeters?: number;
+    enclosureSquareMeters?: number;
     /** Share (0..1) of the route that runs over ground it already covered. */
     retraceRatio?: number;
     sidewalkRatio?: number;

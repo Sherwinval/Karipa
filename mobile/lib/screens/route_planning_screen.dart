@@ -7,6 +7,9 @@ import '../services/location_service.dart';
 import '../services/api_service.dart';
 import '../utils/planning_duration.dart';
 import '../widgets/green_accent_icon.dart';
+import '../models/popular_corridor_model.dart';
+import '../models/route_model.dart';
+import '../widgets/map/popular_corridor_explorer.dart';
 
 part 'route_planning_view.dart';
 part 'route_planning_distance.dart';
@@ -27,6 +30,17 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
   static final _trailingZeros = RegExp(r'0+$');
 
   double _targetDistanceKm = _minimumTargetDistanceKm;
+  PopularCorridorModel? _corridor;
+  PathRoute? _plannedRoute;
+  double? _suggestedKm;
+  void _selectCorridor(PopularCorridorModel? corridor) {
+    if (_isGenerating) return;
+    setState(() {
+      _corridor = corridor;
+      _suggestedKm = null;
+    });
+    if (corridor != null) _handleGenerateRoutes();
+  }
   final _distanceController = TextEditingController(
     text: _minimumTargetDistanceKm.toStringAsFixed(1),
   );
@@ -154,6 +168,7 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
     setState(() {
       _isGenerating = true;
       _errorMessage = null;
+      _suggestedKm = null;
     });
 
     try {
@@ -176,7 +191,7 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
             'Location permission is blocked. Open your device settings to allow location access, then retry route planning.');
       }
 
-      final position = await LocationService.getCurrentPosition();
+      final position = await LocationService.getPlanningStartLocation();
       if (position == null) {
         throw Exception(
             'Could not determine current GPS position. Please check your signal and try again.');
@@ -185,6 +200,7 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
       // 2. Call backend Route Generation API
       final routes = await ApiService.generateRoutes(
         activity: widget.activity,
+        corridorId: _corridor?.id,
         targetDistanceKm: distance,
         preferences: {
           'avoidMajorRoads': _avoidMajorRoads,
@@ -203,7 +219,11 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
             'No routes could be generated around this area. Try selecting a different distance.');
       }
 
-      Navigator.pushNamed(
+      setState(() {
+        _plannedRoute = routes.first;
+        _isGenerating = false;
+      });
+      final suggested = await Navigator.pushNamed(
         context,
         '/recommended_routes',
         arguments: {
@@ -213,9 +233,14 @@ class _RoutePlanningScreenState extends State<RoutePlanningScreen> {
           'currentLocation': position,
         },
       );
+      if (mounted && suggested is double) {
+        setState(() => _isGenerating = false);
+        _selectPreset(suggested);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
+        _suggestedKm = e is CorridorDistanceException ? e.suggestedKm : null;
         _errorMessage = e.toString().replaceAll('Exception:', '').trim();
       });
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(

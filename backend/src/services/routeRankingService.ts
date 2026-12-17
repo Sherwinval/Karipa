@@ -47,7 +47,7 @@ export async function rankCandidateRoutes(
   routes: CandidateRoute[],
   aiRanker: RouteCandidateRanker = evaluateRouteCandidates,
   additionalNotes?: string,
-  intent?: { userPreferences: RoutePreferences; parsedPreferences?: RoutePreferenceInterpretation['constraints'] },
+  intent?: { userPreferences: RoutePreferences; parsedPreferences?: RoutePreferenceInterpretation['constraints']; deadlineAt?: number },
 ): Promise<RankedRoute[]> {
   if (!Number.isFinite(targetDistanceKm) || targetDistanceKm <= 0) return [];
   // Safety validation always precedes both AI and deterministic ranking, independent of preferences.
@@ -66,6 +66,8 @@ export async function rankCandidateRoutes(
     try {
       const candidates = validatedRoutes.map(route => ({
         id: route.id,
+        viaPopularCorridor: route.viaPopularCorridor,
+        corridorCoveragePercent: route.corridorCoveragePercent,
         provider: route.provider,
         targetDistanceKm,
         distanceKm: route.distanceKm,
@@ -73,7 +75,7 @@ export async function rankCandidateRoutes(
         absoluteDeviationKm: Math.abs(route.distanceKm - targetDistanceKm),
         durationSeconds: route.durationSeconds,
         isLoop: route.features.isLoop,
-        retraceRatio: backtrackingRatio(route.geometry.coordinates),
+        retraceRatio: route.features.retraceRatio ?? backtrackingRatio(route.geometry.coordinates),
         preferenceMetadata: route.preferenceMetadata,
         generationNote: route.generationNote,
         calibrated: route.features.calibrated,
@@ -88,7 +90,7 @@ export async function rankCandidateRoutes(
         notes: additionalNotes,
         userPreferences: intent?.userPreferences ?? preferences,
         parsedPreferences: intent?.parsedPreferences,
-      }, candidates), ROUTE_COMPARISON_TIMEOUT_MS);
+      }, candidates), Math.max(1, Math.min(ROUTE_COMPARISON_TIMEOUT_MS, (intent?.deadlineAt ?? Infinity) - Date.now())));
       // Compatibility aliases are accepted at this internal injection boundary.
       const comparison = validateRouteComparison({
         rankedIds: evaluation.rankedIds ?? evaluation.rankedRouteIds,

@@ -75,6 +75,7 @@ model Activity {
   completedAt            DateTime        @map("completed_at")
   routeData              Json?           @map("route_data")
   gpsData                Json?           @map("gps_data")
+  shareWithCommunity     Boolean         @default(true) @map("share_with_community")
   idempotencyKey         String?         @map("idempotency_key")
   user                   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   splits                 ActivitySplit[]
@@ -112,4 +113,42 @@ model ActivitySplit {
   @@unique([activityId, kilometer])
   @@index([activityId])
   @@map("activity_splits")
+}
+
+model PopularCorridorSegment {
+  id                String   @id
+  segmentKey        String
+  activityType      String
+  startLat          Float
+  startLng          Float
+  endLat            Float
+  endLng            Float
+  geom              Unsupported("geometry(LineString,4326)")
+  uniqueUserCount   Int      @default(0)
+  passCount         Int      @default(0)
+  activityTypes     String[]
+  lengthMeters      Float
+  areaLabel         String
+  isSeededDemo      Boolean
+  trimMeters        Int
+  tileX             Int
+  tileY             Int
+  updatedAt         DateTime @updatedAt
+  contributions     PopularCorridorContribution[]
+
+  @@unique([segmentKey, activityType, isSeededDemo, trimMeters], map: "popular_corridor_segment_scope_key")
+  @@index([activityType, tileX, tileY])
+  @@map("popular_corridor_segments")
+}
+
+model PopularCorridorContribution {
+  segmentId    String
+  activityHash String
+  userHash     String
+  activityType String
+  segment      PopularCorridorSegment @relation(fields: [segmentId], references: [id], onDelete: Cascade)
+
+  @@id([segmentId, activityHash])
+  @@index([activityHash])
+  @@map("popular_corridor_contributions")
 }

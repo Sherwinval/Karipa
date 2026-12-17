@@ -74,6 +74,7 @@ class GpsSegmentDistance {
 }
 
 class LocationService {
+  static Future<Position?> getPlanningStartLocation() => getCurrentPosition();
   static Future<LocationStatus> checkPermission() async {
     final serviceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!serviceEnabled) {

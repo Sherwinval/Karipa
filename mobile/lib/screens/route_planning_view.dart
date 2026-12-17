@@ -48,6 +48,9 @@ extension _RoutePlanningView on _RoutePlanningScreenState {
             children: [
               // Target Distance Card
               _buildDistanceCard(context),
+              PopularCorridorExplorer(onSelect: _selectCorridor, plannedRoute: _plannedRoute),
+              if (_corridor != null) InputChip(label: Text('Via: ${_corridor!.title}'),
+                onDeleted: _isGenerating ? null : () => _selectCorridor(null)),
               const SizedBox(height: 20),
 
               // Route Preferences Card
@@ -165,6 +168,9 @@ extension _RoutePlanningView on _RoutePlanningScreenState {
                 ),
 
               const SizedBox(height: 24),
+              if (_suggestedKm case final double km when km >= 3 && km <= 100)
+                TextButton(onPressed: () => _selectPreset(km),
+                  child: Text('Use ${km.toStringAsFixed(1)} km')),
               if (actionScrolls) generateAction,
             ],
           ),

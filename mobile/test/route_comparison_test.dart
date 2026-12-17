@@ -55,6 +55,26 @@ void main() {
     expect(route.usesAiComparison, isTrue);
   });
 
+  testWidgets('corridor request keeps the planning pin and presents coverage and distance hints', (tester) async {
+    late List<PathRoute> routes;
+    await http.runWithClient(() async {
+      routes = await ApiService.generateRoutes(activity:'running',targetDistanceKm:5,
+        preferences:{},latitude:14.25,longitude:121.1,corridorId:'public');
+    }, () => MockClient((request) async {
+      final body=jsonDecode(request.body);
+      expect(body['corridorId'],'public');
+      expect(body['startLocation'],{'latitude':14.25,'longitude':121.1});
+      return http.Response(jsonEncode({'success':true,'routes':[
+        {...routeJson(),'viaPopularCorridor':true,'corridorCoveragePercent':82}
+      ],'meta':{'corridorNotice':'Increase distance for a longer stretch','suggestedMinDistanceKm':8}}),200);
+    }));
+    await pumpScreen(tester,RecommendedRoutesScreen(routes:routes,activity:'running',targetDistanceKm:5));
+    expect(find.text('Increase distance for a longer stretch'),findsOneWidget);
+    expect(find.text('Use 8.0 km'),findsOneWidget);
+    await tester.scrollUntilVisible(find.textContaining('82% coverage'),100);
+    expect(find.textContaining('Via Popular Corridor'),findsOneWidget);
+  });
+
   test('reads summary/source from API meta and does not dismiss compared notes',
       () async {
     final json = routeJson()

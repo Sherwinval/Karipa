@@ -11,25 +11,30 @@ export function buildRouteComparisonPrompt(
   preferences: RoutePreferencesForEvaluation,
   candidates: RouteCandidateForRanking[],
 ): string {
+  const corridorComparison = candidates.some(candidate => candidate.viaPopularCorridor);
   const facts = candidates.map(({ preferenceMetadata, ...candidate }) => ({
     id: candidate.id,
+    viaPopularCorridor: candidate.viaPopularCorridor ?? false,
+    corridorCoveragePercent: candidate.corridorCoveragePercent,
+    retracePercent: candidate.retraceRatio === undefined ? undefined : Math.round((candidate.retraceRatio ?? 0) * 100),
     provider: candidate.provider,
     distanceKm: candidate.distanceKm,
     targetDistanceKm,
     distanceDeviationKm: Math.abs(candidate.distanceKm - targetDistanceKm),
-    durationSeconds: candidate.durationSeconds ?? null,
     isLoop: candidate.isLoop,
-    retraceRatio: candidate.retraceRatio ?? candidate.backtrackingRatio ?? null,
-    preferenceMetadata: preferenceMetadata && {
-      dynamicCosting: preferenceMetadata.dynamicCosting,
-      avoidMajorRoads: preferenceMetadata.avoidMajorRoads,
-      preferSidewalks: preferenceMetadata.preferSidewalks,
-      preferCyclingInfrastructure: preferenceMetadata.preferCyclingInfrastructure,
-      avoidHills: preferenceMetadata.avoidHills,
-    },
-    generationNote: candidate.generationNote ?? null,
-    calibrated: candidate.calibrated ?? false,
-    distanceMethod: candidate.distanceMethod ?? 'provider',
+    ...(!corridorComparison && {
+      durationSeconds: candidate.durationSeconds ?? null,
+      retraceRatio: candidate.retraceRatio ?? candidate.backtrackingRatio ?? null,
+      preferenceMetadata: preferenceMetadata && {
+        dynamicCosting: preferenceMetadata.dynamicCosting,
+        avoidMajorRoads: preferenceMetadata.avoidMajorRoads,
+        preferSidewalks: preferenceMetadata.preferSidewalks,
+        preferCyclingInfrastructure: preferenceMetadata.preferCyclingInfrastructure,
+        avoidHills: preferenceMetadata.avoidHills,
+      },
+      calibrated: candidate.calibrated ?? false,
+      distanceMethod: candidate.distanceMethod ?? 'provider',
+    }),
     majorRoadRatio: candidate.majorRoadRatio ?? null,
     sidewalkRatio: candidate.sidewalkRatio ?? null,
     cyclingLaneRatio: candidate.cyclingLaneRatio ?? null,
@@ -37,7 +42,7 @@ export function buildRouteComparisonPrompt(
   return [
     `Compare all supplied ${activityType} routes head-to-head for a ${targetDistanceKm} km target.`,
     `Preferences: ${JSON.stringify({
-      additionalNotes: preferences.additionalNotes ?? preferences.notes,
+      additionalNotes: corridorComparison ? undefined : preferences.additionalNotes ?? preferences.notes,
       userPreferences: preferences.userPreferences,
       parsedPreferences: preferences.parsedPreferences,
       preferLoop: preferences.preferLoop ?? false,

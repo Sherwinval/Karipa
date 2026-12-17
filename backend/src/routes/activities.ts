@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { aggregatePopularActivity, deleteActivityAndContributions } from '../services/popularCorridorsService.js';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { decryptLocationData, encryptLocationData } from '../lib/locationEncryption.js';
@@ -29,6 +30,8 @@ export const activitySchema = z.object({
   completedAt: z.coerce.date(),
   routeData: z.record(z.unknown()).nullable().optional(),
   gpsData: z.unknown().optional(),
+  shareWithCommunity: z.boolean().default(true),
+  isPrivate: z.boolean().optional(),
   idempotencyKey: z.string().min(1).max(100).optional(),
   timePerKm: z.array(z.object({ kilometer: z.number().int().positive(), timeSeconds: z.number().int().nonnegative() })).optional(),
 }).superRefine((data, context) => {
@@ -158,6 +161,7 @@ activityRouter.post('/', async (req: AuthenticatedRequest, res) => {
       data: {
         userId: req.userId!,
         activityType: data.activityType,
+        shareWithCommunity: data.shareWithCommunity && !data.isPrivate,
         recordingMode: data.recordingMode,
         distance: data.distanceMeters,
         duration: data.activeDurationSeconds ?? data.durationSeconds,
@@ -185,6 +189,9 @@ activityRouter.post('/', async (req: AuthenticatedRequest, res) => {
       include: { splits: { orderBy: { kilometer: 'asc' } } },
     });
     res.status(201).json({ success: true, activity: serializeActivity(activity) });
+    if (activity.shareWithCommunity && activity.gpsData) {
+      void aggregatePopularActivity(activity.id).catch(() => console.warn('Community aggregation deferred to rebuild'));
+    }
   } catch (error) {
     if (data.idempotencyKey && typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2002') {
       const existing = await prisma.activity.findUnique({
@@ -245,7 +252,7 @@ activityRouter.delete('/:id', async (req: AuthenticatedRequest, res) => {
       return;
     }
 
-    await prisma.activity.delete({ where: { id: activityId } });
+    await deleteActivityAndContributions(activityId);
     res.json({ success: true, message: 'Activity deleted successfully' });
   } catch (err) {
     res.status(400).json({ success: false, message: 'Invalid activity id' });

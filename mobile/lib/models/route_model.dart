@@ -2,6 +2,12 @@ import 'package:latlong2/latlong.dart';
 
 class PathRoute {
   final String id;
+  bool get viaPopularCorridor => rawJson['viaPopularCorridor'] == true;
+  String? get corridorId => rawJson['corridorId'] as String?;
+  String? get corridorTitle => rawJson['corridorTitle'] as String?;
+  String? get corridorNotice => rawJson['corridorNotice'] as String?;
+  double? get corridorCoveragePercent => (rawJson['corridorCoveragePercent'] as num?)?.toDouble();
+  double? get suggestedMinDistanceKm => (rawJson['suggestedMinDistanceKm'] as num?)?.toDouble();
   final String name;
   final String activityType;
   final double distanceKm;

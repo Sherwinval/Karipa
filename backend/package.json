@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "seed:popular": "tsx prisma/seedPopularRoutes.ts",
+    "seed:popular:clean": "tsx prisma/seedPopularRoutes.ts --clean",
     "dev": "node scripts/dev-with-tunnel.mjs",
     "dev:server": "tsx watch src/server.ts",
     "build": "tsc",

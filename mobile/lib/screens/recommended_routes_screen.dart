@@ -147,6 +147,11 @@ class _RouteSummary extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           Text(notice, style: theme.textTheme.bodySmall),
         ],
+        if (routes.isNotEmpty && routes.first.corridorNotice != null)
+          Text(routes.first.corridorNotice!),
+        if ((routes.isEmpty ? null : routes.first.suggestedMinDistanceKm) case final double km when km >= 3 && km <= 100)
+          TextButton(onPressed: () => Navigator.pop(context, km),
+            child: Text('Use ${context.watch<UnitPreferences>().formatDistance(km, decimals: 1)}')),
       ]),
     );
   }
@@ -250,6 +255,8 @@ class _RouteCard extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: Text('Map preview unavailable', style: supportingText)),
       details: [
+        if (route.viaPopularCorridor)
+          Chip(label: Text('Via Popular Corridor · ${route.corridorCoveragePercent?.round() ?? 0}% coverage')),
         const SizedBox(height: AppSpacing.xs),
         Text(
             routeTargetComparison(route, units,

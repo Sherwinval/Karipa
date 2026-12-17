@@ -20,9 +20,14 @@ import {
   type RoutePreferenceInterpretation,
 } from '../services/groqService.js';
 
+import { popularRoutes } from './popularRoutes.js';
+import { generateViaCorridor } from '../services/corridorRouting.js';
+
 export const routeRouter = Router();
+routeRouter.use(popularRoutes);
 
 const generateSchema = z.object({
+  corridorId: z.string().min(1).max(700).optional(),
   activity: z.enum(['walking', 'jogging', 'running', 'cycling']).optional(),
   activityType: z.enum(['walking', 'jogging', 'running', 'cycling']).optional(),
   targetDistanceKm: z.number().finite().positive(),
@@ -34,6 +39,7 @@ const generateSchema = z.object({
     avoidHills: z.boolean().optional(),
   }).default({}),
   additionalNotes: z.string().trim().max(500).optional(),
+  notes: z.string().trim().max(500).optional(),
   startLocation: z.object({
     latitude: z.number().min(-90).max(90),
     longitude: z.number().min(-180).max(180),
@@ -62,7 +68,8 @@ routeRouter.post('/generate', async (req, res) => {
     return;
   }
 
-  const { targetDistanceKm, preferences, startLocation, additionalNotes } = parsed.data;
+  const { targetDistanceKm, preferences, startLocation } = parsed.data;
+  const additionalNotes = parsed.data.additionalNotes ?? parsed.data.notes;
   const activity = parsed.data.activity ?? parsed.data.activityType;
   if (!activity) {
     res.status(400).json({ success: false, message: 'Select an activity type' });
@@ -113,7 +120,9 @@ routeRouter.post('/generate', async (req, res) => {
     logStage('preference_parsing');
 
     // Routing providers are the authority for geometry, access, and distance.
-    const candidates = await generateCandidateRoutes(
+    const guided = parsed.data.corridorId ? await generateViaCorridor(parsed.data.corridorId, activity,
+      targetDistanceKm, effectivePreferences, startLocation, startedAt + 9000) : undefined;
+    const candidates = guided?.candidates ?? await generateCandidateRoutes(
       activity,
       targetDistanceKm,
       effectivePreferences,
@@ -122,36 +131,40 @@ routeRouter.post('/generate', async (req, res) => {
     );
     logStage('candidate_generation');
 
-    const maximumDistanceDeviationKm = getMaximumDistanceDeviationKm(targetDistanceKm);
+    const maximumDistanceDeviationKm = guided?.tolerance ?? getMaximumDistanceDeviationKm(targetDistanceKm);
     const rankedRoutes = await rankCandidateRoutes(
       activity,
       targetDistanceKm,
       effectivePreferences,
       candidates,
       undefined,
-      additionalNotes,
-      { userPreferences: preferences, parsedPreferences },
+      guided ? undefined : additionalNotes,
+      { userPreferences: preferences, parsedPreferences, deadlineAt: guided ? startedAt + 11700 : undefined },
     );
 
     logStage('ranking');
     if (rankedRoutes.length === 0) {
       const suggestions = ['Try a nearby distance or disable the loop preference.'];
-      res.status(404).json({
+      res.status(guided ? 422 : 404).json({
         success: false,
         message:
-          'No routable geometry is available near this starting point. Try a nearby starting location.',
+          guided?.corridorNotice ?? 'No routable geometry is available near this starting point. Try a nearby starting location.',
         suggestions,
+        ...(guided && { corridorNotice: guided.corridorNotice, suggestedMinDistanceKm: guided.suggestedMinDistanceKm }),
         preferencesNotInterpreted: Boolean(additionalNotes) && !notesInterpreted,
         unsupportedPreferences,
       });
       return;
     }
-    const namedRoutes = await assignLocationRouteNames(rankedRoutes);
+    const naming = assignLocationRouteNames(rankedRoutes);
+    const namedRoutes = guided ? await withinDeadline(naming, Math.max(1, startedAt + 11900 - Date.now())).catch(() => rankedRoutes) : await naming;
     logStage('location_naming');
     res.json({
       success: true,
       routes: namedRoutes,
       meta: {
+        corridorNotice: guided?.corridorNotice,
+        suggestedMinDistanceKm: guided?.suggestedMinDistanceKm,
         totalGenerated: candidates.length,
         activity,
         targetDistanceKm,
