@@ -15,9 +15,10 @@
         android:usesCleartextTraffic="${karipaAllowCleartext}"
         android:icon="@mipmap/ic_launcher">
         <service
-            android:name="com.baseflow.geolocator.GeolocatorLocationService"
+            android:name=".RecordingForegroundService"
             android:exported="false"
-            android:foregroundServiceType="location" />
+            android:foregroundServiceType="location"
+            android:stopWithTask="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
