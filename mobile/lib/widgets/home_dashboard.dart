@@ -10,7 +10,7 @@ import 'main_navigation_bar.dart';
 import 'main_tab_scope.dart';
 import 'home/home_panel.dart';
 import 'home/home_activity_icon.dart';
-export 'home/home_recent_activity_card.dart';
+export 'home/home_recent_activity_row.dart';
 
 /// Home presentation only. The screen owns fetching, totals and navigation.
 class HomeDashboard extends StatelessWidget {
@@ -167,9 +167,15 @@ class HomeDashboard extends StatelessWidget {
                       else if (recentActivities.isEmpty)
                         const _HomeEmptyHistory()
                       else
-                        for (final activity in recentActivities) ...[
+                        for (final (index, activity)
+                            in recentActivities.indexed) ...[
+                          if (index > 0)
+                            Divider(
+                              height: 1,
+                              color:
+                                  scheme.outlineVariant.withValues(alpha: 0.70),
+                            ),
                           activity,
-                          const SizedBox(height: AppSpacing.sm),
                         ],
                     ],
                   ),

@@ -14,6 +14,7 @@ import 'package:karipa/theme/app_theme.dart';
 import 'package:karipa/theme/design_tokens.dart';
 import 'package:karipa/widgets/home_dashboard.dart';
 import 'package:karipa/widgets/home/home_activity_icon.dart';
+import 'package:karipa/widgets/green_accent_icon.dart';
 import 'package:karipa/widgets/karipa_feedback.dart';
 import 'package:karipa/widgets/karipa_logo.dart';
 
@@ -340,7 +341,7 @@ void main() {
                   findsOneWidget);
             }
             if (state == 'populated') {
-              expect(find.byType(HomeRecentActivityCard), findsNWidgets(3));
+              expect(find.byType(HomeRecentActivityRow), findsNWidgets(3));
             }
             if (state == 'loading') {
               expect(find.byType(KaripaProgress), findsNWidgets(2));
@@ -376,14 +377,15 @@ void main() {
         expect(home.activeTime, '1h 20m');
         expect(home.calories, '570');
         final cards = tester
-            .widgetList<HomeRecentActivityCard>(
-                find.byType(HomeRecentActivityCard))
+            .widgetList<HomeRecentActivityRow>(
+                find.byType(HomeRecentActivityRow))
             .toList();
         expect(cards.map((card) => card.activity),
             ['WALKING', 'CYCLING', 'JOGGING']);
         expect(cards.first.date, '9 Oct 2026');
         expect(cards.first.duration, '15:00');
-        expect(cards.last.calories, 'Unavailable');
+        expect(find.text('Calorie estimate unavailable'), findsNothing);
+        expect(find.textContaining(RegExp(r'^Est\. \d+ kcal')), findsNothing);
         expect(Theme.of(tester.element(find.byType(HomeDashboard))).brightness,
             brightness);
         expect(
@@ -413,7 +415,7 @@ void main() {
         resetView(tester);
         const glyphs = {
           'WALKING': Icons.directions_walk,
-          'JOGGING': Icons.directions_run,
+          'JOGGING': Icons.directions_run_outlined,
           'RUNNING': Icons.directions_run,
           'CYCLING': Icons.directions_bike,
         };
@@ -423,30 +425,29 @@ void main() {
           await tester.pumpAndSettle();
           await scrollThroughHome(tester);
 
-          final rows = find.byType(HomeRecentActivityCard);
+          final rows = find.byType(HomeRecentActivityRow);
           expect(rows, findsNWidgets(3));
           for (final row in rows.evaluate()) {
-            final card = row.widget as HomeRecentActivityCard;
+            final card = row.widget as HomeRecentActivityRow;
             final rowFinder = find.byWidget(card);
-            final tile =
-                find.descendant(of: rowFinder, matching: find.byType(Ink));
+            final tile = find.descendant(
+                of: rowFinder, matching: find.byType(GreenAccentIcon));
             final icon = tester.widget<Icon>(find.descendant(
               of: tile,
               matching: find.byIcon(glyphs[card.activity]!),
             ));
-            final background = tester
-                .widget<Material>(find.descendant(
-                  of: rowFinder,
-                  matching: find.byType(Material),
-                ))
-                .color!;
-            final fill =
-                (tester.widget<Ink>(tile).decoration! as BoxDecoration).color!;
+            final background =
+                Theme.of(tester.element(rowFinder)).colorScheme.surface;
+            final fill = tester.widget<GreenAccentIcon>(tile).accent.surface;
+            expect(
+                find.descendant(of: rowFinder, matching: find.byType(Material)),
+                findsNothing);
             final light = brightness == Brightness.light;
             expect(
                 fill,
                 Color.alphaBlend(
-                  KaripaPalette.softOlive.withValues(alpha: light ? 1 : 0.30),
+                  KaripaPalette.sageGreen
+                      .withValues(alpha: light ? 0.36 : 0.32),
                   background,
                 ));
             expect(
@@ -455,14 +456,14 @@ void main() {
             final fillLuminance = fill.computeLuminance();
             final ratio = (foregroundLuminance + 0.05) / (fillLuminance + 0.05);
             expect(light ? 1 / ratio : ratio, greaterThanOrEqualTo(3));
-            expect(tester.getSize(tile), const Size.square(32));
-            expect(icon.size, AppSizes.icon);
+            expect(tester.getSize(tile), const Size.square(36));
+            expect(icon.size, AppSizes.compactIcon);
             final activityName =
                 card.activity[0] + card.activity.substring(1).toLowerCase();
             expect(
               tester.getTopLeft(find.text(activityName)).dx -
                   tester.getTopLeft(rowFinder).dx,
-              AppSpacing.md * 2 + AppSizes.icon,
+              AppSpacing.md + 36,
             );
           }
         },
@@ -487,7 +488,7 @@ void main() {
         await scrollThroughHome(tester);
         expect(find.text('Hello, Guest'), findsOneWidget);
         expect(find.text('Your first activity starts here.'), findsOneWidget);
-        expect(find.byType(HomeRecentActivityCard), findsNothing);
+        expect(find.byType(HomeRecentActivityRow), findsNothing);
         final emptyIcon =
             tester.widget<HomeActivityIcon>(find.byType(HomeActivityIcon));
         expect(emptyIcon.icon, Icons.history);
@@ -556,8 +557,8 @@ void main() {
       await tester.tap(find.text('Return to Home'));
       await tester.pumpAndSettle();
       expect(requests, 5); // View all did not refresh in the original screen.
-      await tester.ensureVisible(find.byType(HomeRecentActivityCard).first);
-      await tester.tap(find.byType(HomeRecentActivityCard).first);
+      await tester.ensureVisible(find.byType(HomeRecentActivityRow).first);
+      await tester.tap(find.byType(HomeRecentActivityRow).first);
       await tester.pumpAndSettle();
       expect(observer.pushes.last.name, '/activity_details');
       final args = observer.pushes.last.arguments! as Map<String, dynamic>;

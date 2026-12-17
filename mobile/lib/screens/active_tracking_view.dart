@@ -35,10 +35,10 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
                 constraints.maxHeight < 420 * scale ||
                 scale > 1.3 ||
                 constraints.maxWidth < 265;
-            final metrics = ValueListenableBuilder(
+            final mapMetrics = ValueListenableBuilder(
               valueListenable: _metricTick,
               builder: (context, _, __) => _buildMetrics(context, units,
-                  compact: !_showStats, narrow: constraints.maxWidth < 320),
+                  compact: true, width: constraints.maxWidth),
             );
             final content = CustomScrollView(
               key: const PageStorageKey('recording-content'),
@@ -52,7 +52,8 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
                         ? Padding(
                             padding:
                                 const EdgeInsets.only(bottom: AppSpacing.xs),
-                            child: NavigationTopBanner(progress: _progress!))
+                            child: NavigationTopBanner(
+                                progress: _progress!, compact: true))
                         : const SizedBox.shrink()),
                 SliverLayoutBuilder(builder: (context, constraints) {
                   final available = constraints.viewportMainAxisExtent -
@@ -72,21 +73,23 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
                 }),
                 if (_showStats)
                   SliverLayoutBuilder(builder: (context, constraints) {
+                    final available = math.max(
+                        0.0,
+                        constraints.viewportMainAxisExtent -
+                            constraints.precedingScrollExtent);
                     return SliverToBoxAdapter(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: math.max(
-                            0,
-                            constraints.viewportMainAxisExtent -
-                                constraints.precedingScrollExtent,
-                          ),
-                        ),
-                        child: metrics,
+                      child: ValueListenableBuilder(
+                        valueListenable: _metricTick,
+                        builder: (context, _, __) => _buildMetrics(
+                            context, units,
+                            compact: false,
+                            width: constraints.crossAxisExtent,
+                            available: available),
                       ),
                     );
                   })
                 else if (scrollMetrics)
-                  SliverToBoxAdapter(child: metrics),
+                  SliverToBoxAdapter(child: mapMetrics),
               ],
             );
             final top = Column(
@@ -103,7 +106,7 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
                 if (wide) const SizedBox(width: AppSpacing.md),
                 Expanded(
                     key: const ValueKey('tracking-viewport'), child: content),
-                if (!_showStats && !scrollMetrics) metrics,
+                if (!_showStats && !scrollMetrics) mapMetrics,
               ],
             );
           })),
@@ -198,31 +201,38 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
   }
 
   Widget _buildMetrics(BuildContext context, UnitPreferences units,
-      {required bool compact, required bool narrow}) {
+      {required bool compact, required double width, double available = 0}) {
     final theme = Theme.of(context);
     final type = theme.textTheme;
     final scheme = theme.colorScheme;
-    final secondary = type.headlineLarge?.copyWith(fontSize: 36);
+    final heightFactor = (available / 430).clamp(0.78, 1.0);
+    final secondary = type.headlineLarge
+        ?.copyWith(fontSize: (width * 0.115).clamp(36.0, 44.0) * heightFactor);
     final time = _RecordingMetric(
         label: 'Active time',
         value: _formattedActiveTime,
+        fitValue: true,
         centered: !compact,
         style: compact
             ? type.headlineSmall
-            : type.displayLarge?.copyWith(fontSize: narrow ? 56 : 64));
+            : type.displayLarge?.copyWith(
+                fontSize: (width * 0.29).clamp(80.0, 104.0) * heightFactor));
     final distance = _RecordingMetric(
         label: 'Recorded distance',
         value: units.distanceFromKm(_traveledDistanceKm).toStringAsFixed(2),
         unit: units.distanceUnit,
+        fitValue: true,
         centered: !compact,
         style: compact
             ? type.headlineSmall
-            : type.displayLarge?.copyWith(fontSize: 52));
+            : type.displayLarge?.copyWith(
+                fontSize: (width * 0.23).clamp(64.0, 84.0) * heightFactor));
     final paceAvailable = (_isCycling ? _speedKmh : _paceSecondsPerKm) > 0;
     final paceLabel = _isCycling ? 'Avg. speed' : 'Avg. pace';
     final pace = _RecordingMetric(
         label: paceLabel,
         value: paceAvailable ? _formattedPaceOrSpeed.split(' ').first : null,
+        fitValue: true,
         unit: paceAvailable
             ? (_isCycling ? units.speedUnit : units.paceUnit)
             : null,
@@ -236,34 +246,42 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
             ? units.distanceFromKm(targetKm).toStringAsFixed(2)
             : null,
         unit: hasTarget ? units.distanceUnit : null,
+        fitValue: true,
         centered: !compact,
         style: compact ? type.titleMedium : secondary);
     if (compact) {
+      final support = [if (!_isFreeRecording) target, pace];
       return Padding(
+        key: const ValueKey('tracking-map-metrics'),
         padding:
             const EdgeInsets.only(top: AppSpacing.sm, bottom: AppSpacing.xs),
-        child: DecoratedBox(
-          key: const ValueKey('tracking-map-metrics'),
-          decoration: BoxDecoration(
-              color: scheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(AppRadii.panel),
-              border: Border.all(color: scheme.outlineVariant)),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md, vertical: AppSpacing.md),
-            child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _RecordingPair(
-                      minColumnWidth: 118, first: time, second: distance),
-                  const SizedBox(height: AppSpacing.sm),
-                  _RecordingPair(
-                      minColumnWidth: 118,
-                      first: _isFreeRecording ? pace : target,
-                      second: _isFreeRecording ? null : pace),
-                ]),
-          ),
-        ),
+        child: LayoutBuilder(builder: (context, constraints) {
+          final columns = [time, distance, ...support];
+          final perColumn = MediaQuery.textScalerOf(context).scale(125);
+          if (constraints.maxWidth >= columns.length * perColumn) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: AppSpacing.md,
+              children: [for (final metric in columns) Expanded(child: metric)],
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _RecordingPair(
+                  minColumnWidth: 118, first: time, second: distance),
+              const SizedBox(height: AppSpacing.xs),
+              Divider(
+                  height: 1,
+                  color: scheme.outlineVariant.withValues(alpha: 0.65)),
+              const SizedBox(height: AppSpacing.xs),
+              _RecordingPair(
+                  minColumnWidth: 118,
+                  first: support.first,
+                  second: support.length > 1 ? support.last : null),
+            ],
+          );
+        }),
       );
     }
     final calorieResult = _calorieResult;
@@ -284,63 +302,66 @@ extension _ActiveTrackingView on _ActiveTrackingScreenState {
             plannedSpeed: route.durationSeconds > 0
                 ? route.distanceKm * 1000 / route.durationSeconds
                 : 0);
-    return Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
-        child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: math.max(0.0, available - AppSizes.touchTarget - 1),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+          child: Column(
+            key: const ValueKey('tracking-stats-readings'),
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: AppSpacing.md,
             children: [
-              Column(
-                key: const ValueKey('tracking-stats-readings'),
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                spacing: AppSpacing.xxl,
-                children: [
-                  time,
-                  distance,
-                  _RecordingPair(
-                    minColumnWidth: 134,
-                    first: pace,
-                    second: _isFreeRecording ? null : target,
-                  ),
-                ],
+              time,
+              distance,
+              _RecordingPair(
+                minColumnWidth: 134,
+                first: pace,
+                second: _isFreeRecording ? null : target,
               ),
-              const SizedBox(height: AppSpacing.xl),
-              Divider(
-                  height: 1,
-                  color: KaripaGreenAccent.decorativeEdge(
-                      scheme.surface, scheme.brightness)),
-              _RecordingDisclosure(
-                  key: const PageStorageKey('about-recording'),
-                  title: 'Activity details',
-                  metrics: [
-                    if (remaining != null)
-                      _RecordingMetric(
-                          label: 'Remaining route distance',
-                          value: units.formatDistance(remaining / 1000),
-                          style: type.titleMedium),
-                    if (remaining != null)
-                      _RecordingMetric(
-                          label: 'Estimated arrival',
-                          value: estimate == null
-                              ? null
-                              : TimeOfDay.fromDateTime(now.add(estimate))
-                                  .format(context),
-                          style: type.titleMedium),
-                    _RecordingMetric(
-                        label: 'Elapsed time',
-                        value: _formatSeconds(_totalElapsedSeconds),
-                        style: type.titleMedium),
-                    _RecordingMetric(
-                        label: 'Est. gross calories',
-                        value: calories?.toStringAsFixed(0),
-                        unit: calories == null ? null : 'kcal',
-                        style: type.titleMedium),
-                  ],
-                  details: 'Elapsed time includes pauses. $about\n\n'
-                      '${paceAvailable ? '' : "$paceLabel needs at least 50 m of recorded distance and 5 seconds of active time.\n\n"}'
-                      'Estimated gross calories use activity intensity (MET), weight and active time. MET category examples are provisional and await adviser review.'
-                      '${calories == null && calorieDetail != null ? ' $calorieDetail' : ''}\n\n'
-                      'On Android, recording continues when you switch apps or lock the screen. Tap Pause to stop recording temporarily. Signed-in workouts saved offline sync when you reconnect.'),
-            ]));
+            ],
+          ),
+        ),
+      ),
+      Divider(
+          height: 1,
+          color: KaripaGreenAccent.decorativeEdge(
+              scheme.surface, scheme.brightness)),
+      _RecordingDisclosure(
+          key: const PageStorageKey('about-recording'),
+          title: 'Activity details',
+          metrics: [
+            if (remaining != null)
+              _RecordingMetric(
+                  label: 'Remaining route distance',
+                  value: units.formatDistance(remaining / 1000),
+                  style: type.titleMedium),
+            if (remaining != null)
+              _RecordingMetric(
+                  label: 'Estimated arrival',
+                  value: estimate == null
+                      ? null
+                      : TimeOfDay.fromDateTime(now.add(estimate))
+                          .format(context),
+                  style: type.titleMedium),
+            _RecordingMetric(
+                label: 'Elapsed time',
+                value: _formatSeconds(_totalElapsedSeconds),
+                style: type.titleMedium),
+            _RecordingMetric(
+                label: 'Est. gross calories',
+                value: calories?.toStringAsFixed(0),
+                unit: calories == null ? null : 'kcal',
+                style: type.titleMedium),
+          ],
+          details: 'Elapsed time includes pauses. $about\n\n'
+              '${paceAvailable ? '' : "$paceLabel needs at least 50 m of recorded distance and 5 seconds of active time.\n\n"}'
+              'Estimated gross calories use activity intensity (MET), weight and active time. MET category examples are provisional and await adviser review.'
+              '${calories == null && calorieDetail != null ? ' $calorieDetail' : ''}\n\n'
+              'On Android, recording continues when you switch apps or lock the screen. Tap Pause to stop recording temporarily. Signed-in workouts saved offline sync when you reconnect.'),
+    ]);
   }
 }

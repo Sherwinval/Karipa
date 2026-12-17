@@ -9,7 +9,8 @@ import '../services/unit_preferences.dart';
 import '../theme/design_tokens.dart';
 import '../widgets/activity_confirmation_dialog.dart';
 import '../widgets/route_map_widget.dart';
-import '../widgets/activity/activity_review_metrics.dart';
+import '../widgets/activity_feed_entry.dart';
+import '../widgets/activity/workout_summary.dart';
 import '../widgets/activity/activity_save_actions.dart';
 
 class ActivityCompleteScreen extends StatefulWidget {
@@ -300,22 +301,23 @@ class _ActivityCompleteScreenState extends State<ActivityCompleteScreen> {
     final muted = theme.textTheme.bodyMedium?.copyWith(
       color: scheme.onSurfaceVariant,
     );
-    final activity = widget.activityType;
-    final activityLabel = activity.isEmpty
-        ? 'Activity'
-        : '${activity[0].toUpperCase()}${activity.substring(1).toLowerCase()}';
+    final activityLabel = activityDisplayName(widget.activityType);
     final route = _isFreeRecording ? null : widget.route;
     final routePoints = route?.coordinates ?? const <LatLng>[];
     final paceOrSpeed = _paceOrSpeedWithUnit.firstMatch(widget.paceOrSpeed);
 
     return [
-      if (route != null)
-        Align(
-            alignment: Alignment.centerRight,
-            child: FavoriteRouteButton(route: route)),
-      Semantics(
-        header: true,
-        child: Text('Review activity', style: theme.textTheme.headlineSmall),
+      Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              header: true,
+              child:
+                  Text('Review activity', style: theme.textTheme.headlineSmall),
+            ),
+          ),
+          if (route != null) FavoriteRouteButton(route: route),
+        ],
       ),
       const SizedBox(height: AppSpacing.xs),
       Text(
@@ -330,65 +332,74 @@ class _ActivityCompleteScreenState extends State<ActivityCompleteScreen> {
         ),
       ],
       const SizedBox(height: AppSpacing.xl),
-      ActivityReviewMetrics(metrics: [
-        ActivityReviewMetric(
-          label: 'GPS distance',
-          value: units.distanceFromKm(widget.distanceKm).toStringAsFixed(2),
-          unit: units.distanceUnit,
-          icon: Icons.straighten,
-        ),
-        ActivityReviewMetric(
-          label: 'Active duration',
-          value: _formatDuration(widget.durationSeconds),
-          icon: Icons.timer_outlined,
-        ),
-        ActivityReviewMetric(
+      WorkoutSummary(
+        distanceLabel: 'GPS distance',
+        distance: units.distanceFromKm(widget.distanceKm).toStringAsFixed(2),
+        distanceUnit: units.distanceUnit,
+        activeDuration: _formatDuration(widget.durationSeconds),
+        averageLabel: _isCycling ? 'Average speed' : 'Average pace',
+        average: paceOrSpeed?.group(1) ?? widget.paceOrSpeed,
+        averageUnit: paceOrSpeed?.group(2),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      const Divider(height: 1),
+      WorkoutInfoRow(
           label: 'Total elapsed',
-          value: _formatDuration(widget.totalElapsedSeconds),
-          icon: Icons.schedule,
-        ),
-        ActivityReviewMetric(
-          label: _isCycling ? 'Average speed' : 'Average pace',
-          value: paceOrSpeed?.group(1) ?? widget.paceOrSpeed,
-          unit: paceOrSpeed?.group(2),
-          icon: Icons.speed,
-        ),
-      ]),
+          value: _formatDuration(widget.totalElapsedSeconds)),
       if (widget.gpsPoints.isNotEmpty || routePoints.isNotEmpty) ...[
-        const SizedBox(height: AppSpacing.xl),
-        SizedBox(
-          height: 148,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadii.panel),
-            child: RouteMapWidget(
-              routePoints: routePoints,
-              trackedPoints: widget.gpsPoints,
-              interactive: false,
-              initialZoom: 14.2,
-            ),
-          ),
+        const SizedBox(height: AppSpacing.lg),
+        LayoutBuilder(
+            builder: (context, constraints) => SizedBox(
+                height: (constraints.maxWidth * 0.54).clamp(148.0, 224.0),
+                child: RouteMapWidget(
+                  routePoints: routePoints,
+                  trackedPoints: widget.gpsPoints,
+                  interactive: false,
+                  initialZoom: 14.2,
+                ))),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          routePoints.isEmpty
+              ? 'Recorded GPS checkpoints'
+              : widget.gpsPoints.isEmpty
+                  ? 'Planned route preview · No recorded GPS track'
+                  : 'Planned route and recorded GPS checkpoints',
+          style: theme.textTheme.bodySmall
+              ?.copyWith(color: scheme.onSurfaceVariant),
         ),
       ],
       if (route != null) ...[
         const SizedBox(height: AppSpacing.lg),
-        Text('Planned route', style: theme.textTheme.titleSmall),
+        Semantics(
+            header: true,
+            child: Text('Planned route', style: theme.textTheme.titleMedium)),
         const SizedBox(height: AppSpacing.xs),
-        Text(
-          'Network distance ${units.formatDistance(route.distanceKm)} · '
-          'Target ${units.formatDistance(route.targetDistanceKm)}\n'
-          'Deviation ${units.formatDistance(route.absoluteDistanceDeviationKm)} '
-          '(${route.percentageDistanceDeviation.toStringAsFixed(1)}%)',
-          style: muted,
+        if (route.name.trim().isNotEmpty) ...[
+          const Divider(height: 1),
+          WorkoutInfoRow(label: 'Route name', value: route.name),
+        ],
+        const Divider(height: 1),
+        WorkoutInfoRow(
+            label: 'Network distance',
+            value: units.formatDistance(route.distanceKm)),
+        const Divider(height: 1),
+        WorkoutInfoRow(
+            label: 'Target distance',
+            value: units.formatDistance(route.targetDistanceKm)),
+        const Divider(height: 1),
+        WorkoutInfoRow(
+          label: 'Target deviation',
+          value: '${units.formatDistance(route.absoluteDistanceDeviationKm)} '
+              '(${route.percentageDistanceDeviation.toStringAsFixed(1)}%)',
         ),
       ],
-      const SizedBox(height: AppSpacing.xl),
-      Text('Estimated gross calories', style: theme.textTheme.titleSmall),
-      const SizedBox(height: AppSpacing.xs),
-      Text(
-        widget.calories == null
+      const SizedBox(height: AppSpacing.lg),
+      const Divider(height: 1),
+      WorkoutInfoRow(
+        label: 'Estimated gross calories',
+        value: widget.calories == null
             ? 'Unavailable'
-            : '${widget.calories!.toStringAsFixed(0)} kcal · estimate',
-        style: theme.textTheme.titleMedium,
+            : '${widget.calories!.toStringAsFixed(0)} kcal · provisional',
       ),
       const SizedBox(height: AppSpacing.xs),
       Text(
@@ -400,7 +411,8 @@ class _ActivityCompleteScreenState extends State<ActivityCompleteScreen> {
                 '× ${widget.calorieWeightKg == null ? 'unknown weight' : units.weightFromKg(widget.calorieWeightKg!).toStringAsFixed(1)} '
                 '${units.weightUnit} × ${widget.calorieDurationMinutes?.toStringAsFixed(2) ?? 'unknown'} '
                 'counted minutes / 60. Adviser review is pending.',
-        style: muted,
+        style:
+            theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
       ),
     ];
   }

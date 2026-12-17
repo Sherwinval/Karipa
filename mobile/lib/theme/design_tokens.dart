@@ -100,6 +100,51 @@ abstract final class KaripaStatusColors {
   static const darkWarning = Color(0xFFEAC581);
 }
 
+/// Warm surface and sage roles scoped to the weekly leaderboard.
+abstract final class KaripaLeaderboard {
+  static Color gold(Brightness mode) => mode == Brightness.dark
+      ? const Color(0xFFD5B36C)
+      : const Color(0xFF795C25);
+
+  static ThemeData themeFor(ThemeData theme) {
+    final dark = theme.brightness == Brightness.dark;
+    final surface = dark ? const Color(0xFF292B25) : KaripaPalette.warmIvory;
+    final ink = dark ? const Color(0xFFF0EEE3) : const Color(0xFF282B24);
+    final sage = dark ? const Color(0xFFB9CCA8) : const Color(0xFF4C6040);
+    final muted = dark ? const Color(0xFFC4C8BA) : const Color(0xFF53594C);
+    final outline = dark ? const Color(0xFF929B87) : const Color(0xFF686F60);
+    final selection = Color.lerp(surface, sage, dark ? 0.12 : 0.08)!;
+    final panel = Color.lerp(surface, ink, dark ? 0.06 : 0.03)!;
+    final text = theme.textTheme.apply(bodyColor: ink, displayColor: ink);
+    return theme.copyWith(
+      colorScheme: theme.colorScheme.copyWith(
+        surface: surface,
+        surfaceContainer: panel,
+        surfaceContainerLow: panel,
+        surfaceContainerHigh: panel,
+        primary: sage,
+        onPrimary: surface,
+        primaryContainer: selection,
+        onPrimaryContainer: sage,
+        secondaryContainer: selection,
+        onSecondaryContainer: sage,
+        onSurface: ink,
+        onSurfaceVariant: muted,
+        outline: outline,
+        outlineVariant: Color.lerp(surface, outline, 0.46)!,
+      ),
+      textTheme: text,
+      scaffoldBackgroundColor: surface,
+      appBarTheme: theme.appBarTheme.copyWith(
+        backgroundColor: surface,
+        foregroundColor: ink,
+        surfaceTintColor: Colors.transparent,
+        titleTextStyle: text.titleLarge,
+      ),
+    );
+  }
+}
+
 abstract final class AppSpacing {
   static const xs = 4.0;
   static const sm = 8.0;

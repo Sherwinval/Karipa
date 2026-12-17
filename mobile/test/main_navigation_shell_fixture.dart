@@ -20,6 +20,8 @@ Future<void> _mount(
   WidgetTester tester,
   _Fixture fixture, {
   bool guest = false,
+  bool dark = false,
+  bool favorites = false,
   double width = 390,
   double height = 844,
   double scale = 1,
@@ -46,8 +48,13 @@ Future<void> _mount(
     await tester.pumpWidget(MultiProvider(
         providers: [
           ChangeNotifierProvider(create: (_) => AuthService()),
+          if (favorites)
+            ChangeNotifierProvider(
+                create: (context) =>
+                    FavoriteRoutesProvider(context.read<AuthService>())),
           ChangeNotifierProvider(create: (_) => UnitPreferences()),
-          ChangeNotifierProvider(create: (_) => ThemeService()),
+          ChangeNotifierProvider(
+              create: (_) => ThemeService()..toggleTheme(dark)),
         ],
         child: Consumer<ThemeService>(
             builder: (context, theme, _) => MaterialApp(
@@ -65,9 +72,20 @@ Future<void> _mount(
                   home: const MainNavigationShell(),
                   onGenerateRoute: (settings) => MaterialPageRoute<void>(
                       settings: settings,
-                      builder: (_) => Scaffold(
-                          appBar: AppBar(title: Text(settings.name!)),
-                          body: const Text('Secondary screen'))),
+                      builder: (_) {
+                        if (settings
+                            case RouteSettings(
+                              name: '/activity_details',
+                              arguments: {
+                                'activity': final ActivityModel activity
+                              },
+                            )) {
+                          return ActivityDetailsScreen(activity: activity);
+                        }
+                        return Scaffold(
+                            appBar: AppBar(title: Text(settings.name!)),
+                            body: const Text('Secondary screen'));
+                      }),
                 ))));
     if (settle) {
       await tester.pumpAndSettle();

@@ -100,19 +100,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return '${mins}m';
   }
 
-  IconData _getActivityIcon(String type) {
-    switch (type.toLowerCase()) {
-      case 'cycling':
-        return Icons.directions_bike;
-      case 'walking':
-        return Icons.directions_walk;
-      case 'jogging':
-      case 'running':
-      default:
-        return Icons.directions_run;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final auth = Provider.of<AuthService>(context);
@@ -128,8 +115,10 @@ class _HomeScreenState extends State<HomeScreen> {
       calories: _hasCalorieEstimates
           ? _totalCalories.toStringAsFixed(0)
           : 'Unavailable',
-      recentActivities:
-          _activities.take(3).map(_buildRecentActivityCard).toList(),
+      recentActivities: _activities
+          .take(3)
+          .map((activity) => _buildRecentActivityRow(activity, units))
+          .toList(),
       currentIndex: _currentIndex,
       onRefresh: _loadUserDashboard,
       onNavigationTapped: _onNavigationTapped,
@@ -148,16 +137,13 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildRecentActivityCard(ActivityModel activity) {
-    return HomeRecentActivityCard(
+  Widget _buildRecentActivityRow(
+      ActivityModel activity, UnitPreferences units) {
+    return HomeRecentActivityRow(
       activity: activity.activityType.toUpperCase(),
-      icon: _getActivityIcon(activity.activityType),
-      date: DateFormat('d MMM yyyy').format(activity.startedAt),
-      distance: Provider.of<UnitPreferences>(context, listen: false)
-          .distanceFromKm(activity.distanceKm)
-          .toStringAsFixed(2),
+      date: DateFormat('d MMM yyyy').format(activity.startedAt.toLocal()),
+      distance: units.formatDistance(activity.distanceKm),
       duration: activity.formattedDuration,
-      calories: activity.calories?.toStringAsFixed(0) ?? 'Unavailable',
       onTap: () {
         Navigator.pushNamed(context, '/activity_details',
             arguments: {'activity': activity});

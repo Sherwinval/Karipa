@@ -119,11 +119,13 @@ class _RecordingMetric extends StatelessWidget {
       required this.value,
       required this.style,
       this.unit,
+      this.fitValue = false,
       this.centered = false});
   final String label;
   final String? value;
   final String? unit;
   final bool centered;
+  final bool fitValue;
 
   final TextStyle? style;
 
@@ -134,14 +136,16 @@ class _RecordingMetric extends StatelessWidget {
         ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final alignment = centered ? TextAlign.center : TextAlign.start;
     final caption = Text(label, style: labelStyle, textAlign: alignment);
+    final valueSize = style?.fontSize ?? 16;
     final reading = Text.rich(
       TextSpan(text: value ?? '—', children: [
         if (unit != null)
           TextSpan(
             text: ' $unit',
             style: centered
-                ? theme.textTheme.titleLarge
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant)
+                ? theme.textTheme.titleLarge?.copyWith(
+                    fontSize: (valueSize * 0.36).clamp(14.0, 32.0),
+                    color: theme.colorScheme.onSurfaceVariant)
                 : labelStyle,
           ),
       ]),
@@ -153,6 +157,15 @@ class _RecordingMetric extends StatelessWidget {
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
+    // Keep a long numerical reading and its unit together within its slot.
+    final display = fitValue
+        ? FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment:
+                centered ? Alignment.center : AlignmentDirectional.centerStart,
+            child: reading,
+          )
+        : reading;
     return Semantics(
         label:
             '$label, ${value ?? 'unavailable'}${unit == null ? '' : ' $unit'}',
@@ -161,7 +174,7 @@ class _RecordingMetric extends StatelessWidget {
           crossAxisAlignment:
               centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
           spacing: AppSpacing.xs,
-          children: centered ? [reading, caption] : [caption, reading],
+          children: centered ? [display, caption] : [caption, display],
         ));
   }
 }
@@ -185,32 +198,37 @@ class _RecordingDisclosure extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return ExpansionTile(
-      minTileHeight: AppSizes.touchTarget,
-      tilePadding: EdgeInsets.zero,
-      childrenPadding: const EdgeInsets.only(bottom: AppSpacing.md),
-      expandedCrossAxisAlignment: CrossAxisAlignment.start,
-      textColor: theme.colorScheme.onSurface,
-      iconColor: theme.colorScheme.onSurfaceVariant,
-      shape: const Border(),
-      collapsedShape: const Border(),
-      expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
-          ? AnimationStyle.noAnimation
-          : null,
-      leading: icon == null ? null : Icon(icon, size: AppSizes.compactIcon),
-      title: Text(title, style: theme.textTheme.titleSmall),
-      subtitle: subtitle == null
-          ? null
-          : Text(subtitle!, style: theme.textTheme.bodySmall),
-      children: [
-        for (final metric in metrics)
-          Padding(
-              padding: const EdgeInsets.only(bottom: AppSpacing.md),
-              child: metric),
-        Text(details,
-            style: theme.textTheme.bodySmall
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-      ],
+    return ListTileTheme.merge(
+      minLeadingWidth: AppSizes.compactIcon,
+      horizontalTitleGap: AppSpacing.sm,
+      minVerticalPadding: AppSpacing.xs,
+      child: ExpansionTile(
+        minTileHeight: AppSizes.touchTarget,
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: AppSpacing.md),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        textColor: theme.colorScheme.onSurface,
+        iconColor: theme.colorScheme.onSurfaceVariant,
+        shape: const Border(),
+        collapsedShape: const Border(),
+        expansionAnimationStyle: MediaQuery.disableAnimationsOf(context)
+            ? AnimationStyle.noAnimation
+            : null,
+        leading: icon == null ? null : Icon(icon, size: AppSizes.compactIcon),
+        title: Text(title, style: theme.textTheme.titleSmall),
+        subtitle: subtitle == null
+            ? null
+            : Text(subtitle!, style: theme.textTheme.bodySmall),
+        children: [
+          for (final metric in metrics)
+            Padding(
+                padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                child: metric),
+          Text(details,
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        ],
+      ),
     );
   }
 }

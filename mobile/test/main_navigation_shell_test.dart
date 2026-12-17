@@ -1,20 +1,30 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Directory;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter_map/flutter_map.dart' show BuiltInMapCachingProvider;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:karipa/models/activity_model.dart';
+import 'package:karipa/screens/activity_details_screen.dart';
 import 'package:karipa/screens/main_navigation_shell.dart';
 import 'package:karipa/screens/profile_screen.dart';
 import 'package:karipa/services/auth_service.dart';
+import 'package:karipa/services/favorite_routes_provider.dart';
 import 'package:karipa/services/theme_service.dart';
 import 'package:karipa/services/unit_preferences.dart';
 import 'package:karipa/theme/app_theme.dart';
 import 'package:karipa/widgets/karipa_logo.dart';
 import 'package:karipa/widgets/main_navigation_bar.dart';
+import 'package:karipa/widgets/home/home_recent_activity_row.dart';
+import 'package:karipa/widgets/map/route_map_attribution.dart';
+import 'package:karipa/widgets/route_map_widget.dart';
 
 part 'main_navigation_shell_fixture.dart';
 
@@ -37,6 +47,16 @@ Finder _glass() => find
     .first;
 
 void main() {
+  late BuiltInMapCachingProvider tileCache;
+  setUpAll(() {
+    tileCache = BuiltInMapCachingProvider.getOrCreateInstance(
+      cacheDirectory: Directory('build/workout-shell-test-cache').absolute.path,
+      maxCacheSize: null,
+      readOnly: true,
+    );
+  });
+  tearDownAll(() => tileCache.destroy());
+
   testWidgets('Theme toggle swaps the Home wordmark within the pinned lockup',
       (tester) async {
     await _mount(tester, _Fixture(), guest: true, width: 320, scale: 2,
@@ -93,7 +113,7 @@ void main() {
     });
   });
 
-  testWidgets('glass overlays History while the last card can clear it',
+  testWidgets('glass overlays History while the last journal entry clears it',
       (tester) async {
     final activities = List.generate(
         12,
@@ -103,6 +123,8 @@ void main() {
               'distanceKm': 1.5,
               'durationSeconds': 900,
               'startedAt': DateTime.utc(2026, 11, 27 - index).toIso8601String(),
+              'completedAt':
+                  DateTime.utc(2026, 11, 27 - index, 1).toIso8601String(),
             });
     await _mount(tester, _Fixture(),
         respond: (_) async => http.Response(
@@ -117,17 +139,288 @@ void main() {
               of: find.byType(ListView), matching: find.byType(Scrollable));
           expect(tester.getRect(scrollable).bottom,
               greaterThan(tester.getRect(glass).top));
-          final last = find.text('CYCLING');
+          final last = find.text('Cycling');
           await tester.scrollUntilVisible(last, 340, scrollable: scrollable);
           final position = tester.state<ScrollableState>(scrollable).position;
           position.jumpTo(position.maxScrollExtent);
           await tester.pumpAndSettle();
-          final card =
-              find.ancestor(of: last, matching: find.byType(Card)).first;
-          expect(tester.getRect(card).bottom,
+          final entry = find.byKey(const ValueKey('history-entry-record-11'));
+          expect(tester.getRect(entry).bottom,
               lessThanOrEqualTo(tester.getRect(glass).top));
           expect(last.hitTestable(), findsOneWidget);
         });
+  });
+
+  testWidgets('Home opens the planned workout and preserves map and actions',
+      (tester) async {
+    final route = {
+      'id': 'lap',
+      'name': 'Near A. Burgos Street Loop B with an extended approach',
+      'distanceKm': 49.7,
+      'absoluteDistanceDeviationKm': 0.3,
+      'percentageDistanceDeviation': 0.6,
+      'geometry': {
+        'coordinates': [
+          [121.17, 13.94],
+          [121.18, 13.95]
+        ]
+      },
+    };
+    final activities = [
+      {
+        'id': 'ride',
+        'activityType': 'cycling',
+        'recordingMode': 'plan_route',
+        'startedAt': '2026-12-14T11:13:00',
+        'completedAt': '2026-12-14T11:13:15',
+        'distanceKm': 0,
+        'durationSeconds': 15,
+        'targetDistanceKm': 50,
+        'routeData': route,
+      }
+    ];
+    final requests = <String>[];
+    await _mount(tester, _Fixture(), width: 320, scale: 2, favorites: true,
+        respond: (request) async {
+      final path = request.url.path;
+      if (path.endsWith('/routes')) {
+        if (request.method == 'POST') {
+          requests.add('save route');
+          return http.Response(
+              jsonEncode({'success': true, 'route': route}), 201);
+        }
+        return http.Response('{"success":true,"routes":[]}', 200);
+      }
+      if (request.method == 'DELETE' && path.endsWith('/activities/ride')) {
+        requests.add('delete activity');
+        activities.clear();
+        return http.Response('{"success":true}', 200);
+      }
+      return http.Response(
+          jsonEncode({'success': true, 'activities': activities}), 200);
+    }, run: () async {
+      final row = find.byType(HomeRecentActivityRow);
+      await Scrollable.ensureVisible(tester.element(row), alignment: 0.2);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.text('Cycling workout'), findsOneWidget);
+      expect(find.text(route['name']! as String), findsOneWidget);
+      expect(find.byType(MainNavigationBar), findsNothing);
+      final map = tester.widget<RouteMapWidget>(find.byType(RouteMapWidget));
+      expect(map.interactive, isTrue);
+      expect(map.routePoints, hasLength(2));
+      expect(map.trackedPoints, isNull);
+      expect(find.byType(RouteMapAttribution), findsOneWidget);
+      expect(find.text('No GPS track was recorded.'), findsOneWidget);
+      expect(find.text('0.00 km'), findsOneWidget);
+      expect(find.text('49.70 km'), findsOneWidget);
+      expect(find.text('50.00 km'), findsOneWidget);
+      expect(find.text('0.30 km (0.6%)'), findsOneWidget);
+      final calorieInfo = find.text('About calorie estimates');
+      await tester.ensureVisible(calorieInfo);
+      await tester.tap(calorieInfo);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('No calorie estimate is available'),
+          findsOneWidget);
+      expect(find.text('0 verified coordinate checkpoints recorded'),
+          findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byTooltip('Save route'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Remove from saved routes'), findsOneWidget);
+      await tester.tap(find.byTooltip('Delete activity'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(requests, ['save route']);
+      await tester.tap(find.byTooltip('Delete activity'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Delete'));
+      await tester.pumpAndSettle();
+      expect(requests, ['save route', 'delete activity']);
+      expect(find.byType(ActivityDetailsScreen), findsNothing);
+      expect(find.byType(MainNavigationBar), findsOneWidget);
+    });
+  });
+
+  for (final (width, height, scale, dark) in [
+    (390.0, 844.0, 1.0, false),
+    (320.0, 900.0, 2.0, true),
+  ]) {
+    testWidgets(
+        'history groups workouts and opens their details at $width / $scale',
+        (tester) async {
+      Map<String, Object?> record(
+        String id,
+        String type,
+        DateTime start,
+        DateTime end, {
+        bool free = false,
+        double distance = 1.5,
+        int seconds = 900,
+      }) =>
+          {
+            'id': id,
+            'activityType': type,
+            'recordingMode': free ? 'free_recording' : 'plan_route',
+            'startedAt': start.toIso8601String(),
+            'completedAt': end.toIso8601String(),
+            'distanceKm': distance,
+            'durationSeconds': seconds,
+            'totalElapsedSeconds': seconds + 15,
+            'averagePaceMinPerKm': type == 'running' ? 6 : null,
+            'calories': type == 'running' ? 90 : null,
+            if (type == 'running')
+              'gpsData': [
+                {'latitude': 13.94, 'longitude': 121.17},
+                {'latitude': 13.95, 'longitude': 121.18},
+              ],
+          };
+      final activities = [
+        record('walk', 'walking', DateTime(2026, 12, 13, 13),
+            DateTime(2026, 12, 13, 13, 15)),
+        record('jog', 'jogging', DateTime(2026, 12, 13, 23, 58),
+            DateTime(2026, 12, 14, 0, 13),
+            free: true),
+        record('bike', 'cycling', DateTime(2026, 12, 14, 11, 13),
+            DateTime(2026, 12, 14, 11, 14),
+            distance: 0, seconds: 30),
+        record('run', 'running', DateTime(2026, 12, 14, 7, 30),
+            DateTime(2026, 12, 14, 7, 45),
+            free: true, distance: scale == 2 ? 123456.78 : 2.5),
+        if (scale == 2)
+          record('pending-long', 'long distance morning walking session',
+              DateTime(2026, 12, 12, 7, 30), DateTime(2026, 12, 12, 7, 45)),
+      ];
+      await _mount(tester, _Fixture(),
+          width: width,
+          height: height,
+          scale: scale,
+          dark: dark,
+          respond: (_) async => http.Response(
+              jsonEncode({'success': true, 'activities': activities}), 200),
+          run: () async {
+            await _tab(tester, 2);
+            final today = find.text('December 14, 2026');
+            final bike = find.byKey(const ValueKey('history-entry-bike'));
+            final run = find.byKey(const ValueKey('history-entry-run'));
+            final jog = find.byKey(const ValueKey('history-entry-jog'));
+            final walk = find.byKey(const ValueKey('history-entry-walk'));
+            expect(today, findsOneWidget);
+            expect(find.byType(Card), findsNothing);
+            expect(tester.getBottomLeft(today).dy,
+                lessThan(tester.getTopLeft(bike).dy));
+            final cyclingTime =
+                DateFormat.jm().format(DateTime(2026, 12, 14, 11, 13));
+            expect(find.text('Plan a Route · $cyclingTime'), findsOneWidget);
+            final distance =
+                find.descendant(of: bike, matching: find.text('0.00 km'));
+            expect(distance, findsOneWidget);
+            expect(
+                find.descendant(of: bike, matching: find.text('Unavailable')),
+                findsOneWidget);
+            expect(find.text('Est. gross calories'), findsNothing);
+            expect(find.textContaining('Total elapsed'), findsNothing);
+            await Scrollable.ensureVisible(tester.element(distance),
+                alignment: 0.35);
+            await tester.pumpAndSettle();
+            expect(distance.hitTestable(), findsOneWidget);
+            await tester.tap(distance);
+            await tester.pumpAndSettle();
+            expect(find.byType(ActivityDetailsScreen), findsOneWidget);
+            final calories = find.text('Est. gross calories');
+            await tester.ensureVisible(calories);
+            expect(
+                tester
+                    .renderObject<RenderParagraph>(calories)
+                    .didExceedMaxLines,
+                isFalse);
+            expect(find.text('Total elapsed'), findsOneWidget);
+            expect(find.text('00:45'), findsOneWidget);
+            expect(tester.takeException(), isNull);
+            await tester.pageBack();
+            await tester.pumpAndSettle();
+            await tester.scrollUntilVisible(run, 120);
+            expect(find.text(scale == 2 ? '123456.78 km' : '2.50 km'),
+                findsOneWidget);
+            expect(find.text('06:00 /km'), findsOneWidget);
+            if (scale == 1) {
+              final runName =
+                  find.descendant(of: run, matching: find.text('Running'));
+              await Scrollable.ensureVisible(tester.element(runName),
+                  alignment: 0.25);
+              await tester.pumpAndSettle();
+              await tester.tap(runName);
+              await tester.pumpAndSettle();
+              expect(find.text('Running workout'), findsOneWidget);
+              expect(find.text('Free Recording'), findsOneWidget);
+              expect(find.text('Recorded track'), findsOneWidget);
+              expect(find.text('Planned route'), findsNothing);
+              final map =
+                  tester.widget<RouteMapWidget>(find.byType(RouteMapWidget));
+              expect(map.routePoints, isEmpty);
+              expect(map.trackedPoints, hasLength(2));
+              expect(find.text('90 kcal'), findsOneWidget);
+              expect(find.text('Provisional'), findsOneWidget);
+              expect(find.text('Target distance'), findsNothing);
+              expect(find.text('2 verified coordinate checkpoints recorded'),
+                  findsOneWidget);
+              await tester.pageBack();
+              await tester.pumpAndSettle();
+            }
+            await tester.scrollUntilVisible(jog, 120);
+            final joggingTime =
+                DateFormat.jm().format(DateTime(2026, 12, 13, 23, 58));
+            expect(find.text('Free Recording · Dec 13 · $joggingTime'),
+                findsOneWidget);
+            await tester.scrollUntilVisible(walk, 120);
+            expect(find.text('December 13, 2026'), findsOneWidget);
+            expect(find.text('Walking'), findsOneWidget);
+            if (scale == 2) {
+              final longName =
+                  find.text('Long distance morning walking session');
+              await tester.scrollUntilVisible(longName, 120);
+              expect(
+                  tester
+                      .renderObject<RenderParagraph>(longName)
+                      .didExceedMaxLines,
+                  isFalse);
+              expect(find.text('Pending sync'), findsOneWidget);
+            }
+            expect(tester.takeException(), isNull);
+          });
+    });
+  }
+
+  testWidgets(
+      'history loading, error and empty states retain retry and start actions',
+      (tester) async {
+    final fixture = _Fixture();
+    final pending = Completer<http.Response>();
+    await _mount(tester, fixture, settle: false, respond: (request) async {
+      if (request.url.path.endsWith('/activities') && fixture.activities <= 2) {
+        return pending.future;
+      }
+      return http.Response('{"success":true,"activities":[]}', 200);
+    }, run: () async {
+      await tester.tap(find.text('History'));
+      await tester.pump();
+      expect(
+          find.byWidgetPredicate((widget) =>
+              widget is CircularProgressIndicator &&
+              widget.semanticsLabel == 'Loading activity history'),
+          findsOneWidget);
+      pending.complete(http.Response('{"message":"History unavailable"}', 503));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not load activity history'), findsOneWidget);
+      await tester.tap(find.text('Try Again'));
+      await tester.pumpAndSettle();
+      expect(find.text('No Activities Found'), findsOneWidget);
+      await tester.tap(find.text('Start an Activity'));
+      await tester.pumpAndSettle();
+      expect(find.text('/activity_selection'), findsOneWidget);
+    });
   });
 
   testWidgets('high-contrast glass keeps its targets and intercepts taps',
@@ -193,9 +486,16 @@ void main() {
         run: () async {
           await _tab(tester, 2);
           final before = fixture.activities;
-          await tester.tap(find.text('WALKING'));
+          await tester.tap(find.text('Walking'));
           await tester.pumpAndSettle();
           expect(find.byType(MainNavigationBar), findsNothing);
+          expect(
+              tester
+                  .widget<ActivityDetailsScreen>(
+                      find.byType(ActivityDetailsScreen))
+                  .activity
+                  .id,
+              'walk');
           fixture.navigator.currentState!.pop(true);
           await tester.pumpAndSettle();
           expect(fixture.activities, before + 1);

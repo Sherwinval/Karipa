@@ -4,7 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import '../models/activity_model.dart';
-import '../widgets/metric_tile.dart';
+import '../theme/design_tokens.dart';
+import '../theme/map_polyline_style.dart';
+import '../widgets/activity_feed_entry.dart';
+import '../widgets/activity/workout_summary.dart';
+import '../widgets/map/route_preview_geometry.dart';
 import '../widgets/route_map_widget.dart';
 import '../services/api_service.dart';
 import 'package:provider/provider.dart';
@@ -66,270 +70,257 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
   @override
   Widget build(BuildContext context) {
     final units = context.watch<UnitPreferences>();
-    final a = widget.activity;
-    final isCycling = a.activityType.toLowerCase() == 'cycling';
-    final dateFormatted =
-        DateFormat('EEEE, MMMM d, yyyy • h:mm a').format(a.startedAt);
-
-    // Extract geometry coordinates from routeData if available
+    final activity = widget.activity;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final muted =
+        theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant);
+    final isCycling = activity.activityType.toLowerCase() == 'cycling';
+    final isFree = activity.recordingMode == 'free_recording';
+    final route = activity.routeData;
     final routePoints = <LatLng>[];
-    if (a.routeData != null &&
-        a.routeData!['geometry'] != null &&
-        a.routeData!['geometry']['coordinates'] is List) {
-      final coords = a.routeData!['geometry']['coordinates'] as List;
-      for (var c in coords) {
-        if (c is List && c.length >= 2) {
-          routePoints
-              .add(LatLng((c[1] as num).toDouble(), (c[0] as num).toDouble()));
+    final geometry = route?['geometry'];
+    if (geometry is Map && geometry['coordinates'] is List) {
+      for (final coordinate in geometry['coordinates'] as List) {
+        if (coordinate is List && coordinate.length >= 2) {
+          routePoints.add(LatLng((coordinate[1] as num).toDouble(),
+              (coordinate[0] as num).toDouble()));
         }
       }
     }
+    final planned = RoutePreviewGeometry(routePoints);
+    final tracked = RoutePreviewGeometry(activity.gpsPoints);
+    final showMap = routePoints.isNotEmpty || activity.gpsPoints.isNotEmpty;
+    final canFavorite =
+        activity.recordingMode == 'plan_route' && routePoints.length >= 2;
+    final canDelete = !activity.id.startsWith('pending-');
+    final title = '${activityDisplayName(activity.activityType)} workout';
+    final titleStyle =
+        theme.appBarTheme.titleTextStyle ?? theme.textTheme.titleLarge!;
+    final media = MediaQuery.of(context);
+    final titleMeasure = TextPainter(
+      text: TextSpan(text: title, style: titleStyle),
+      textDirection: Directionality.of(context),
+      textScaler: media.textScaler,
+    )..layout();
+    final actionWidth =
+        AppSizes.touchTarget * ((canFavorite ? 1 : 0) + (canDelete ? 1 : 0));
+    final leadingWidth = ModalRoute.of(context)?.impliesAppBarDismissal == true
+        ? kToolbarHeight
+        : 0;
+    final inlineTitle = titleMeasure.width <=
+            media.size.width -
+                media.padding.horizontal -
+                leadingWidth -
+                actionWidth -
+                2 * AppSpacing.lg &&
+        titleMeasure.height <= kToolbarHeight - AppSpacing.sm;
+    titleMeasure.dispose();
+
+    final started = activity.startedAt.toLocal();
+    final target = activity.targetDistanceKm;
+    final networkDistance = route?['distanceKm'];
+    final deviationKm = route?['absoluteDistanceDeviationKm'];
+    final deviationPercent = route?['percentageDistanceDeviation'];
+    final speed = activity.averageSpeedKmh;
+    final average = isCycling
+        ? speed == null
+            ? 'Unavailable'
+            : units.formatSpeed(speed)
+        : units.formatPace(activity.averagePaceMinPerKm ?? 0);
+    final extra = [
+      (
+        label: 'Total elapsed',
+        value: _formatDuration(activity.totalElapsedSeconds)
+      ),
+      if (!isFree && target != null)
+        (label: 'Target distance', value: units.formatDistance(target)),
+      if (!isFree && networkDistance is num)
+        (
+          label: 'Planned network distance',
+          value: units.formatDistance(networkDistance.toDouble())
+        ),
+      if (!isFree && deviationKm is num && deviationPercent is num)
+        (
+          label: 'Target deviation',
+          value:
+              '${units.formatDistance(deviationKm.toDouble())} (${deviationPercent.toStringAsFixed(1)}%)'
+        ),
+      (
+        label: 'Est. gross calories',
+        value: activity.calories == null
+            ? 'Unavailable'
+            : '${activity.calories!.toStringAsFixed(0)} kcal',
+      ),
+      if (activity.calories != null)
+        (label: 'Calorie estimate status', value: 'Provisional'),
+    ];
+    final calorieExplanation = activity.calories == null
+        ? 'No calorie estimate is available because a valid weight, measured movement, or applicable published activity/intensity context was unavailable. Other activity metrics are unaffected.'
+        : activity.calorieMetCode == null
+            ? 'This saved estimate has no calculation-basis metadata, so its method cannot be verified.'
+            : 'Provisional MET ${activity.calorieMetCode} (${activity.calorieMetValue?.toStringAsFixed(1) ?? 'unknown'}), ${activity.calorieWeightKg == null ? 'unknown' : units.weightFromKg(activity.calorieWeightKg!).toStringAsFixed(1)} ${units.weightUnit} × ${activity.calorieDurationMinutes?.toStringAsFixed(2) ?? 'unknown'} counted minutes / 60. Method: ${activity.calorieMethodVersion ?? 'unknown'}. Adviser review is pending.';
 
     return Scaffold(
-      backgroundColor: Theme.of(context).colorScheme.surface,
+      backgroundColor: colors.surface,
       appBar: AppBar(
-        title: Text('${a.activityType.toUpperCase()} Workout',
-            style: const TextStyle(fontWeight: FontWeight.bold)),
-        backgroundColor: Theme.of(context).colorScheme.surface,
+        title: inlineTitle
+            ? MediaQuery(data: media, child: Text(title, style: titleStyle))
+            : null,
+        backgroundColor: colors.surface,
         elevation: 0,
         actions: [
-          if (a.recordingMode == 'plan_route' && routePoints.length >= 2)
+          if (canFavorite)
             FavoriteRouteButton(
-                route: PathRoute.fromJson({
-              ...a.routeData!,
-              'activityType': a.activityType,
-            })),
-          if (!a.id.startsWith('pending-'))
+              route: PathRoute.fromJson({
+                ...route!,
+                'activityType': activity.activityType,
+              }),
+            ),
+          if (canDelete)
             IconButton(
+              tooltip: 'Delete activity',
               icon: _isDeleting
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : Icon(Icons.delete_outline,
-                      color: Theme.of(context).colorScheme.onSurface),
+                  ? const SizedBox.square(
+                      dimension: AppSizes.compactIcon,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(Icons.delete_outline, color: colors.onSurface),
               onPressed: _isDeleting ? null : _handleDelete,
             ),
         ],
       ),
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Date Banner
-              Text(
-                dateFormatted,
-                style: TextStyle(
-                    fontSize: 14,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w500),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                a.recordingMode == 'free_recording'
-                    ? 'Free Recording'
-                    : 'Plan a Route',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
-              if (a.recordingMode != 'free_recording' &&
-                  a.routeData != null) ...[
+        child: LayoutBuilder(builder: (context, constraints) {
+          final inset = ((constraints.maxWidth - AppSizes.contentMaxWidth) / 2)
+              .clamp(
+                  AppSpacing.pageMargin(constraints.maxWidth), double.infinity);
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+                inset, AppSpacing.xs, inset, AppSpacing.xxl),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!inlineTitle) ...[
+                  Semantics(
+                      header: true, child: Text(title, style: titleStyle)),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
                 Text(
-                  'Planned route: ${a.routeData!['name'] ?? 'Saved route'}'
-                  '${a.routeData!['distanceKm'] is num ? ' · ${units.formatDistance((a.routeData!['distanceKm'] as num).toDouble())} network distance' : ''}'
-                  '${a.targetDistanceKm == null ? '' : ' · ${units.formatDistance(a.targetDistanceKm!)} target'}',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                if (a.routeData!['absoluteDistanceDeviationKm'] is num &&
-                    a.routeData!['percentageDistanceDeviation'] is num)
-                  Text(
-                    'Target deviation: ${units.formatDistance((a.routeData!['absoluteDistanceDeviationKm'] as num).toDouble())} (${(a.routeData!['percentageDistanceDeviation'] as num).toDouble().toStringAsFixed(1)}%).',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                const SizedBox(height: 12),
-              ],
-              if (a.gpsPoints.isNotEmpty || routePoints.isNotEmpty) ...[
-                // Interactive recorded GPS map; provider route geometry is transient.
-                Container(
-                  height: 240,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                        color: Theme.of(context).colorScheme.outline),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(20),
+                    '${DateFormat.yMMMMd().format(started)} · ${DateFormat.jm().format(started)}',
+                    style: muted),
+                Text(isFree ? 'Free Recording' : 'Plan a Route', style: muted),
+                if (!canDelete) Text('Pending sync', style: muted),
+                if (!isFree && route != null) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  Text('Planned route', style: muted),
+                  Text(route['name']?.toString() ?? 'Saved route',
+                      style: theme.textTheme.titleSmall
+                          ?.copyWith(color: colors.onSurface)),
+                ],
+                const SizedBox(height: AppSpacing.md),
+                if (showMap) ...[
+                  SizedBox(
+                    height: 240,
                     child: RouteMapWidget(
-                      routePoints:
-                          routePoints.isNotEmpty ? routePoints : a.gpsPoints,
-                      trackedPoints:
-                          a.gpsPoints.isNotEmpty ? a.gpsPoints : null,
+                      routePoints: routePoints,
+                      previewGeometry: planned,
+                      trackedPoints: activity.gpsPoints.isEmpty
+                          ? null
+                          : activity.gpsPoints,
                       interactive: true,
                       initialZoom: 14.5,
                     ),
                   ),
-                ),
-              ] else
-                Text(
-                  'No GPS track was recorded. Google-derived planned route geometry is not stored in activity history.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              const SizedBox(height: 20),
-
-              // Metrics Grid
-              Row(
-                children: [
-                  Expanded(
-                    child: MetricTile(
-                      label: 'Distance',
-                      value:
-                          units.distanceFromKm(a.distanceKm).toStringAsFixed(2),
-                      unit: units.distanceUnit,
-                      icon: Icons.straighten,
+                  const SizedBox(height: AppSpacing.sm),
+                  if (tracked.hasPath)
+                    Wrap(
+                      spacing: AppSpacing.lg,
+                      runSpacing: AppSpacing.xs,
+                      children: [
+                        if (planned.hasPath)
+                          const _TrackLabel(
+                              label: 'Planned route',
+                              color: MapPolylineStyle.planned),
+                        const _TrackLabel(
+                            label: 'Recorded track',
+                            color: MapPolylineStyle.recorded),
+                      ],
+                    )
+                  else
+                    Text(
+                      activity.gpsPoints.isEmpty
+                          ? 'No GPS track was recorded.'
+                          : 'The saved GPS checkpoints do not form a track.',
+                      style: muted,
                     ),
+                ] else
+                  Text(
+                    'No GPS track was recorded. Google-derived planned route geometry is not stored in activity history.',
+                    style: muted,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: MetricTile(
-                      label: 'Active duration',
-                      value: a.formattedDuration,
-                      icon: Icons.timer_outlined,
-                    ),
-                  ),
+                const SizedBox(height: AppSpacing.xl),
+                const _WorkoutSectionTitle('Recorded activity'),
+                const SizedBox(height: AppSpacing.sm),
+                WorkoutSummary(
+                  distanceLabel: 'Distance',
+                  distance: units
+                      .distanceFromKm(activity.distanceKm)
+                      .toStringAsFixed(2),
+                  distanceUnit: units.distanceUnit,
+                  activeDuration: activity.formattedDuration,
+                  averageLabel: isCycling ? 'Average speed' : 'Average pace',
+                  average: average,
+                ),
+                const SizedBox(height: AppSpacing.xl),
+                const _WorkoutSectionTitle('Additional information'),
+                const SizedBox(height: AppSpacing.xs),
+                for (final item in extra) ...[
+                  const Divider(height: 1),
+                  WorkoutInfoRow(label: item.label, value: item.value),
                 ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: MetricTile(
-                      label: 'Total elapsed',
-                      value: _formatDuration(a.totalElapsedSeconds),
-                      icon: Icons.schedule,
-                    ),
-                  ),
-                  if (a.targetDistanceKm != null) ...[
-                    const SizedBox(width: 12),
+                const Divider(height: 1),
+                ExpansionTile(
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: const EdgeInsets.only(bottom: AppSpacing.md),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                  expandedAlignment: AlignmentDirectional.centerStart,
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  title: const Text('About calorie estimates'),
+                  children: [Text(calorieExplanation, style: muted)],
+                ),
+                const Divider(height: 1),
+                const SizedBox(height: AppSpacing.lg),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.gps_fixed,
+                        size: AppSizes.compactIcon,
+                        color: colors.onSurfaceVariant),
+                    const SizedBox(width: AppSpacing.sm),
                     Expanded(
-                      child: MetricTile(
-                        label: 'Target distance',
-                        value: units.formatDistance(a.targetDistanceKm!),
-                        icon: Icons.flag_outlined,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('GPS tracking fidelity',
+                              style: theme.textTheme.labelLarge
+                                  ?.copyWith(color: colors.onSurface)),
+                          Text(
+                            activity.gpsPoints.length == 1
+                                ? '1 verified coordinate checkpoint recorded'
+                                : '${activity.gpsPoints.length} verified coordinate checkpoints recorded',
+                            style: muted,
+                          ),
+                        ],
                       ),
                     ),
                   ],
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: MetricTile(
-                      label: isCycling ? 'Avg Speed' : 'Avg Pace',
-                      value: isCycling
-                          ? a.averageSpeedKmh == null
-                              ? 'Unavailable'
-                              : units.formatSpeed(a.averageSpeedKmh!)
-                          : units.formatPace(a.averagePaceMinPerKm ?? 0),
-                      icon: Icons.speed,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: MetricTile(
-                      label: 'Est. gross calories · provisional',
-                      value: a.calories?.toStringAsFixed(0) ?? 'Unavailable',
-                      unit: a.calories == null ? null : 'kcal',
-                      icon: Icons.local_fire_department,
-                    ),
-                  ),
-                ],
-              ),
-              if (a.calories == null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'No calorie estimate is available because a valid weight, measured movement, or applicable published activity/intensity context was unavailable. Other activity metrics are unaffected.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ] else if (a.calorieMetCode != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'Provisional MET ${a.calorieMetCode} (${a.calorieMetValue?.toStringAsFixed(1) ?? 'unknown'}), ${a.calorieWeightKg == null ? 'unknown' : units.weightFromKg(a.calorieWeightKg!).toStringAsFixed(1)} ${units.weightUnit} × ${a.calorieDurationMinutes?.toStringAsFixed(2) ?? 'unknown'} counted minutes / 60. Method: ${a.calorieMethodVersion ?? 'unknown'}. Adviser review is pending.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ] else ...[
-                const SizedBox(height: 8),
-                Text(
-                  'This saved estimate has no calculation-basis metadata, so its method cannot be verified.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
                 ),
               ],
-              const SizedBox(height: 24),
-
-              // GPS Points Recorded summary card
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(16),
-                  border:
-                      Border.all(color: Theme.of(context).colorScheme.outline),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.surfaceContainer,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(Icons.gps_fixed,
-                          color: Theme.of(context).colorScheme.onSurface),
-                    ),
-                    const SizedBox(width: 14),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'GPS TRACKING FIDELITY',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color:
-                                Theme.of(context).colorScheme.onSurfaceVariant,
-                            letterSpacing: 0.6,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${a.gpsPoints.length} verified coordinate checkpoints recorded',
-                          style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: Theme.of(context).colorScheme.onSurface),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        }),
       ),
     );
   }
@@ -342,5 +333,56 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen> {
       return '${hours.toString().padLeft(2, '0')}:${minutes.toString().padLeft(2, '0')}:${remainder.toString().padLeft(2, '0')}';
     }
     return '${minutes.toString().padLeft(2, '0')}:${remainder.toString().padLeft(2, '0')}';
+  }
+}
+
+class _WorkoutSectionTitle extends StatelessWidget {
+  const _WorkoutSectionTitle(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      header: true,
+      child: Text(title,
+          style: theme.textTheme.titleMedium
+              ?.copyWith(color: theme.colorScheme.onSurface)),
+    );
+  }
+}
+
+class _TrackLabel extends StatelessWidget {
+  const _TrackLabel({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: AppSpacing.md,
+          height: 3,
+          decoration: BoxDecoration(
+            color: color,
+            border: Border.all(
+                color: color == MapPolylineStyle.planned
+                    ? MapPolylineStyle.plannedCasing
+                    : MapPolylineStyle.recordedCasing),
+          ),
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        Flexible(
+          child: Text(label,
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        ),
+      ],
+    );
   }
 }

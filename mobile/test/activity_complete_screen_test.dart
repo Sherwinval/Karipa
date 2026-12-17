@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Directory;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart' show BuiltInMapCachingProvider;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:karipa/widgets/green_accent_icon.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:karipa/models/route_model.dart';
@@ -12,10 +13,23 @@ import 'package:karipa/services/auth_service.dart';
 import 'package:karipa/services/unit_preferences.dart';
 import 'package:karipa/theme/app_theme.dart';
 import 'package:karipa/widgets/route_map_widget.dart';
+import 'package:karipa/widgets/map/route_map_attribution.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  late BuiltInMapCachingProvider tileCache;
+  setUpAll(() {
+    tileCache = BuiltInMapCachingProvider.getOrCreateInstance(
+      cacheDirectory:
+          Directory('build/activity-review-test-cache').absolute.path,
+      maxCacheSize: null,
+      readOnly: true,
+    );
+  });
+  tearDownAll(() => tileCache.destroy());
+
   testWidgets('Free Recording is reviewed and saved only after confirmation',
       (tester) async {
     tester.view.devicePixelRatio = 1;
@@ -178,13 +192,13 @@ void main() {
   testWidgets('metric rows stay aligned and actions respect the safe area',
       (tester) async {
     await _pumpReview(tester, size: const Size(390, 844));
-    final gpsCard = find.bySemanticsLabel('GPS distance: 12.50 km');
-    final durationCard = find.bySemanticsLabel('Active duration: 10:00');
-    expect(tester.getTopLeft(gpsCard).dy, tester.getTopLeft(durationCard).dy);
-    expect(tester.getSize(gpsCard), tester.getSize(durationCard));
-    expect(tester.getTopLeft(find.text('12.50')).dy,
-        tester.getTopLeft(find.text('10:00')).dy);
-    expect(find.byType(GreenAccentIcon), findsNWidgets(4));
+    final distance = find.bySemanticsLabel('GPS distance: 12.50 km');
+    final duration = find.bySemanticsLabel('Active duration: 10:00');
+    expect(tester.getRect(distance).bottom,
+        lessThan(tester.getRect(duration).top));
+    expect(tester.getTopLeft(find.text('Active duration')).dy,
+        tester.getTopLeft(find.text('Average pace')).dy);
+    expect(find.byType(Card), findsNothing);
     expect(find.byType(RouteMapWidget), findsNothing);
 
     final save = find.widgetWithText(FilledButton, 'Save activity');
@@ -202,6 +216,27 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('planned review keeps route, GPS checkpoints and calorie context',
+      (tester) async {
+    await _pumpReview(tester,
+        size: const Size(390, 844),
+        planned: true,
+        withMap: true,
+        calories: 360);
+    final map = tester.widget<RouteMapWidget>(find.byType(RouteMapWidget));
+    expect(map.routePoints, hasLength(2));
+    expect(map.trackedPoints, hasLength(2));
+    expect(map.interactive, isFalse);
+    expect(find.byType(RouteMapAttribution), findsOneWidget);
+    expect(find.text('Planned route and recorded GPS checkpoints'),
+        findsOneWidget);
+    expect(find.text('Morning riverside loop'), findsOneWidget);
+    expect(find.text('360 kcal · provisional'), findsOneWidget);
+    expect(find.textContaining('Provisional MET'), findsOneWidget);
+    expect(find.byTooltip('Save route'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final (size, brightness) in [
     (const Size(320, 640), Brightness.light),
     (const Size(640, 320), Brightness.dark),
@@ -212,10 +247,11 @@ void main() {
           size: size, textScale: 2, brightness: brightness, planned: true);
       expect(find.text('Cycling · Planned route'), findsOneWidget);
       expect(find.text('Average speed'), findsOneWidget);
-      expect(find.text('mph'), findsOneWidget);
-      expect(find.text('102:03:04'), findsOneWidget);
+      expect(find.text('14.8 mph', findRichText: true), findsOneWidget);
+      expect(find.text('102:03:04', findRichText: true), findsOneWidget);
       expect(find.text('Unavailable'), findsOneWidget);
-      expect(find.textContaining('Network distance 9.32 mi'), findsOneWidget);
+      expect(find.text('Network distance'), findsOneWidget);
+      expect(find.text('9.32 mi'), findsOneWidget);
       expect(tester.getTopLeft(find.text('Active duration')).dy,
           greaterThan(tester.getTopLeft(find.text('GPS distance')).dy));
       expect(find.text('Save activity').hitTestable(), findsNothing);
@@ -273,6 +309,8 @@ Future<void> _pumpReview(
   double textScale = 1,
   Brightness brightness = Brightness.light,
   bool planned = false,
+  bool withMap = false,
+  double? calories,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -299,15 +337,25 @@ Future<void> _pumpReview(
         durationSeconds: planned ? 367384 : 600,
         totalElapsedSeconds: planned ? 370000 : 720,
         paceOrSpeed: planned ? '14.8 mph' : '08:20 /km',
-        calories: null,
+        calories: calories,
         calorieUnavailableReason: 'Weight is not set.',
-        gpsPoints: const [],
+        gpsPoints: withMap
+            ? const [LatLng(14.590, 120.980), LatLng(14.592, 120.982)]
+            : const [],
         idempotencyKey: 'guest-session',
         route: planned
             ? PathRoute.fromJson({
                 'id': 'planned-route',
+                'name': 'Morning riverside loop',
                 'distanceKm': 15,
                 'targetDistanceKm': 14,
+                if (withMap)
+                  'geometry': {
+                    'coordinates': [
+                      [120.98, 14.59],
+                      [120.984, 14.595]
+                    ],
+                  },
               })
             : null,
       ),

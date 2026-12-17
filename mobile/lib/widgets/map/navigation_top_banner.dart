@@ -4,9 +4,11 @@ import '../../services/route_progress_tracker.dart';
 import '../../theme/design_tokens.dart';
 
 class NavigationTopBanner extends StatelessWidget {
-  const NavigationTopBanner({super.key, required this.progress});
+  const NavigationTopBanner(
+      {super.key, required this.progress, this.compact = false});
 
   final RouteProgressTracker progress;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -52,12 +54,15 @@ class NavigationTopBanner extends StatelessWidget {
         offRoute ? scheme.onErrorContainer : scheme.onPrimaryContainer;
     return Material(
       color: offRoute ? scheme.errorContainer : scheme.primaryContainer,
-      borderRadius: BorderRadius.circular(AppRadii.panel),
+      borderRadius:
+          BorderRadius.circular(compact ? AppRadii.control : AppRadii.panel),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: EdgeInsets.symmetric(
+            horizontal: AppSpacing.md, vertical: compact ? 6 : AppSpacing.sm),
         child: Row(
           children: [
-            Icon(icon, color: foreground, size: 26),
+            Icon(icon,
+                color: foreground, size: compact ? AppSizes.compactIcon : 26),
             const SizedBox(width: 8),
             Expanded(
               child: Column(

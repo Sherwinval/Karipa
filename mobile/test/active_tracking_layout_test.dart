@@ -187,8 +187,9 @@ void main() {
         final group = find.byKey(const ValueKey('tracking-stats-readings'));
         final viewport = find.byKey(const PageStorageKey('recording-content'));
         final groupBounds = tester.getRect(group);
-        expect(groupBounds.center.dy,
-            closeTo(tester.getRect(viewport).center.dy, 44));
+        expect(groupBounds.top,
+            greaterThanOrEqualTo(tester.getRect(viewport).top));
+        expect(groupBounds.height, greaterThan(300));
         final timer = find.descendant(
           of: group,
           matching: find.byWidgetPredicate((widget) =>
@@ -196,16 +197,18 @@ void main() {
               RegExp(r'^\d+:\d{2}(?::\d{2})?$')
                   .hasMatch(widget.textSpan?.toPlainText() ?? '')),
         );
-        expect(
-            tester.widget<Text>(timer).style!.fontSize, width == 320 ? 56 : 64);
+        expect(tester.widget<Text>(timer).style!.fontSize,
+            inInclusiveRange(62.0, 104.0));
         expect(tester.getRect(timer).center.dx, closeTo(width / 2, 0.5));
         expect(tester.getRect(timer).bottom,
             lessThan(tester.getRect(find.text('Active time')).top));
         final distance = find.text('0.00 km', findRichText: true);
-        expect(tester.widget<RichText>(distance).text.style!.fontSize, 52);
+        expect(tester.widget<RichText>(distance).text.style!.fontSize,
+            inInclusiveRange(50.0, 84.0));
         expect(tester.getRect(distance).center.dx, closeTo(width / 2, 0.5));
         final target = find.text('100.00 km', findRichText: true);
-        expect(tester.widget<RichText>(target).text.style!.fontSize, 36);
+        expect(tester.widget<RichText>(target).text.style!.fontSize,
+            inInclusiveRange(28.0, 44.0));
         expect(tester.getRect(find.text('Avg. pace')).center.dx,
             lessThan(tester.getRect(find.text('Target distance')).center.dx));
         expect(find.text('Avg. pace').hitTestable(), findsOneWidget);
@@ -219,6 +222,35 @@ void main() {
       });
     });
   }
+
+  testWidgets('long timer and wide distance stay together at 320 px',
+      (tester) async {
+    await _withRecording(tester,
+        width: 320,
+        height: 640,
+        scale: 2,
+        targetDistanceKm: 123456.78,
+        recordingMode: 'plan_route', run: (fixture) async {
+      fixture.now =
+          fixture.now.add(const Duration(hours: 102, minutes: 3, seconds: 4));
+      await tester.pump(const Duration(seconds: 1));
+      await _tapVisible(tester, find.text('Stats'));
+      final timer = find.text('102:03:04', findRichText: true);
+      final target = find.text('123456.78 km', findRichText: true);
+      final targetLabel = find.text('Target distance');
+      await Scrollable.ensureVisible(tester.element(targetLabel),
+          alignment: 0.5);
+      await tester.pumpAndSettle();
+      for (final reading in [timer, target]) {
+        final bounds = tester.getRect(reading);
+        expect(bounds.left, greaterThanOrEqualTo(0));
+        expect(bounds.right, lessThanOrEqualTo(320));
+      }
+      expect(targetLabel.hitTestable(), findsOneWidget);
+      expect(find.text('Pause').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
 
   testWidgets('paused Stats scrolls to stacked readings at 200% text',
       (tester) async {
